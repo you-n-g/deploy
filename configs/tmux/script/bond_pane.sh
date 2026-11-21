@@ -362,7 +362,7 @@ case "$subcmd" in
       exit 0
     fi
 
-    t display-menu -c "$menu_client" -t "$src" -C "$default_idx" -T "$title" -x C -y C -- "${menu_items[@]}"
+    t display-menu -M -c "$menu_client" -t "$src" -C "$default_idx" -T "$title" -x C -y C -- "${menu_items[@]}"
     ;;
   *)
     echo "unknown bond_pane.sh subcommand: $subcmd" >&2

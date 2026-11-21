@@ -9,10 +9,11 @@ from `tmux list-keys`, so the menu always does what the key does now. Keys bound
 to the same command as an earlier row (C-m / Enter, the three Alt+Shift+a
 spellings) show once.
 
-usage: help_menu.py CLIENT   (the client the menu opens on)
+usage: help_menu.py CLIENT [PAGE]
 """
 
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -54,7 +55,7 @@ def tmux_lines(*args):
                           universal_newlines=True, check=True).stdout.splitlines()
 
 
-def main(client):
+def main(client, page=0):
     commands = {}
     for line in tmux_lines("list-keys", "-T", "prefix"):
         match = LIVE.match(line)
@@ -72,12 +73,27 @@ def main(client):
         shown.add(commands[key])
         # "#" starts a format in menu labels.
         label = f"{key:<7} {notes.get(key, commands[key][:50])}".replace("#", "##")
-        items += [label, key, commands[key]]
-    subprocess.run(["tmux", "display-menu", "-c", client, "-T", "#[align=centre] 自定义快捷键：prefix + 键 ",
-                    "-x", "C", "-y", "C", "--", *items], check=True)
+        items.append((label, key, commands[key]))
+
+    clients = tmux_lines("list-clients", "-F", "#{client_name}\t#{client_height} #{window_height} #{status}")
+    dimensions = dict(line.split("\t", 1) for line in clients)
+    height, window_height, status = dimensions[client].split()
+    status_rows = int({"on": "1", "off": "0"}.get(status, status))
+    available_rows = min(int(window_height), int(height) - status_rows)
+    page_size = max(1, available_rows - 4)  # Two borders and two page controls.
+    last_page = (len(items) - 1) // page_size
+    page = min(page, last_page)
+    visible = items[page * page_size:(page + 1) * page_size]
+    for label, key, target in (("上一页", "PPage", page - 1), ("下一页", "NPage", page + 1)):
+        if 0 <= target <= last_page:
+            command = shlex.join([str(Path(__file__).resolve()), client, str(target)])
+            visible.append((label, key, f"run-shell {shlex.quote(command)}"))
+    title = f"#[align=centre] 快捷键 {page + 1}/{last_page + 1} "
+    subprocess.run(["tmux", "display-menu", "-M", "-c", client, "-T", title,
+                    "-x", "C", "-y", "C", "--", *(arg for row in visible for arg in row)], check=True)
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        sys.exit("usage: help_menu.py CLIENT")
-    main(sys.argv[1])
+    if len(sys.argv) not in (2, 3):
+        sys.exit("usage: help_menu.py CLIENT [PAGE]")
+    main(sys.argv[1], int(sys.argv[2]) if len(sys.argv) == 3 else 0)

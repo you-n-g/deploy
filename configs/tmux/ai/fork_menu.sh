@@ -19,7 +19,7 @@ client="${1:?$usage}"
 pane="$(tmux display-message -p -t "${2:?$usage}" '#{pane_id}')"
 fork="$HOME/deploy/configs/tmux/ai/fork_ai_session.sh -q --target $pane"
 
-tmux display-menu -c "$client" -t "$pane" -C 0 -T "#[align=centre] fork AI " -x C -y C \
+tmux display-menu -M -c "$client" -t "$pane" -C 0 -T "#[align=centre] fork AI " -x C -y C \
   "(t)ab     fork 到新窗口  — 回车默认"          t "run-shell \"$fork\"" \
   "(T)ab     fork 到新窗口并放到 pane list 最前" T "run-shell \"$fork --prepend-sequence\"" \
   "(s)plit   fork 到下方分屏（:split）"          s "run-shell \"$fork --disable-tmux-rename --join-back stacked\"" \

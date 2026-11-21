@@ -73,16 +73,14 @@ esac
 # In auto mode, non_window_width is estimated as:
 #   visible(status-left) + visible(hostname) + @status-non-window-fixed-right-width
 #
-# If non_window_width already crosses 90% of the client width, there is less
-# than 10% space left for window labels, so enable the narrow three-line status.
+# If non_window_width crosses 90% of the client width, show the window summary
+# and menu rows. Wide clients use one line when the buttons are collapsed.
 max_one_line_width=$((client_width * 90 / 100))
 
 # echo $non_window_width $max_one_line_width
 
 buttons_expanded="$(tmux show-options -gqv @status-buttons-expanded 2>/dev/null || true)"
-if [ "$buttons_expanded" = "1" ]; then
-  tmux set-option -t "${session}:" status 4 >/dev/null
-elif [ "$non_window_width" -gt "$max_one_line_width" ]; then
+if [ "$buttons_expanded" = "1" ] || [ "$non_window_width" -gt "$max_one_line_width" ]; then
   tmux set-option -t "${session}:" status 3 >/dev/null
 else
   tmux set-option -t "${session}:" status on >/dev/null
