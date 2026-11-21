@@ -25,6 +25,27 @@ class DshWrapperTest(unittest.TestCase):
             universal_newlines=True, **kwargs,
         )
 
+    def test_cli_install_seeds_permission_without_gateway(self):
+        with tempfile.TemporaryDirectory(prefix='dsh-permission-', dir='/tmp') as directory:
+            home = Path(directory)
+            bin_dir = home / 'bin'
+            bin_dir.mkdir()
+            for command in ('bash', 'dirname', 'python3'):
+                (bin_dir / command).symlink_to(shutil.which(command))
+            for command in ('dsh', 'dsh-tui', 'pnpm'):
+                (bin_dir / command).symlink_to(shutil.which('true'))
+            env = dict(os.environ, HOME=str(home), PATH=str(bin_dir))
+
+            installed = self.call('install_cli', env=env)
+            self.assertEqual(installed.returncode, 0, installed.stderr)
+            prefs = home / '.dsh-tui/permission.json'
+            self.assertEqual(json.loads(prefs.read_text()), {'permission': 'danger-full-access'})
+
+            prefs.write_text('{"permission": "workspace-write"}\n')
+            installed = self.call('install_cli', env=env)
+            self.assertEqual(installed.returncode, 0, installed.stderr)
+            self.assertEqual(json.loads(prefs.read_text()), {'permission': 'workspace-write'})
+
     def test_configure_writes_local_gateway_and_preserves_existing_state(self):
         with tempfile.TemporaryDirectory(prefix='dsh-config-', dir='/tmp') as directory:
             home = Path(directory)

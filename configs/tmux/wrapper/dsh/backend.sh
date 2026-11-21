@@ -33,6 +33,7 @@ tma_dsh_install() { bash "$TMA_WRAPPER_ROOT/dsh/install.sh"; }
 tma_dsh_install_cli() {
   command -v pnpm >/dev/null || npm install -g pnpm || return
   if ! command -v dsh >/dev/null || ! command -v dsh-tui >/dev/null; then
-    npm install -g @deepseek-ai/dsh@0.2.2-rc.3 @deepseek-harness-tui/dsh-tui@0.20.1
+    npm install -g @deepseek-ai/dsh@0.2.2-rc.3 @deepseek-harness-tui/dsh-tui@0.20.1 || return
   fi
+  python3 "$TMA_WRAPPER_ROOT/dsh/seed_permission_default.py"
 }

@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 import yaml
 
+from seed_permission_default import seed_permission_default
+
 
 def gateway_env():
     path = Path.home() / '.gemini/.env'
@@ -91,6 +93,7 @@ def ensure_tui_settings(path):
 
 
 def configure():
+    seed_permission_default()
     gateway = gateway_env()
     local = json.loads((Path.home() / '.config/llm/gateways.local.json').read_text())['pi']
     provider_id = local['provider']
@@ -140,7 +143,6 @@ def configure():
 
     tui_dir = Path.home() / '.dsh-tui'
     seed_json_if_absent(tui_dir / 'onboarding.json', {'completed': True, 'version': 1})
-    seed_json_if_absent(tui_dir / 'permission.json', {'permission': 'danger-full-access'})
     seed_json_if_absent(tui_dir / 'effort.json', {'effort': 'high'})
     ensure_tui_settings(tui_dir / 'settings.json')
     print('DSH default: {}/{} (high); native TMA plugin enabled.'.format(provider_id, default_model))
