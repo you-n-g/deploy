@@ -3,7 +3,7 @@
 set -eu
 
 tmux set-option -g @status-window-second-line-reserve auto
-tmux set-option -g @status-non-window-fixed-right-width 61
+tmux set-option -g @status-non-window-fixed-right-width 62
 tmux set-option -g @status-ai-window-summary-count 6
 if [ -z "$(tmux show-options -gqv @tmuxg-show-orchestrator 2>/dev/null)" ]; then
   tmux set-option -g @tmuxg-show-orchestrator 1
@@ -70,7 +70,6 @@ menu_buttons="$(
     menu_u ' u ' \
     menu_M-p 'M-p' \
     menu_f ' f ' \
-    menu_B ' B ' \
     menu_H ' H '
 )"
 common_buttons=(

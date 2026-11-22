@@ -110,32 +110,19 @@ status_right="${status_right}#[fg=green]#(${SCRIPT_DIR}/print_resource_status.sh
 status_right="${status_right} #[fg=yellow]#(df -h ${mount_path} 2>/dev/null | awk 'NR==2 {print \"${display_path} \" \$5 \" \" \$4}')#[default]"
 tmux set-option -g status-right "$status_right"
 
-# The pane-history count leads status-left: the bottom-left corner is the easiest
-# spot to notice. Each client evaluates its own history position, and its colour
-# flips green under prefix. @jump-history-waiting supplies the fg, so it comes
-# before the count.
-history_segment="#[norange]#{E:@jump-history-waiting}#{E:@jump-history-status}#[nobold]#[default]"
+# Server-wide counts, loop mode and prompt progress.
+global_status="#[fg=cyan]🤖 #(${SCRIPT_DIR}/print_ai_status.sh)#[default]#[fg=green]#{@auto_switch_status_symbol}#[default]"
+lm_segment="#{?@lm_progress, #(${SCRIPT_DIR}/print_lm_progress.sh),}"
 
-# The AI group -- agent counts, auto-switch hint/mode symbol, and the current
-# window's attribute/rank -- is what gets watched all day, so it sits at the far
-# left, ahead of the session name, instead of at the tail of status-right.
-ai_group="#[fg=cyan]🤖 #(${SCRIPT_DIR}/print_ai_status.sh)#[default]"
-# 🔇 after the hint marks a muted current pane (prefix + u m). It is a plain
-# format, not part of the #() hint job, so it shows the moment it is toggled.
-# The waiting-hint and window-hint scripts print their own leading space, so
-# an empty one leaves no gap: "3 ↻" vs "3 ● ↻" (the mode symbol carries its
-# own leading space too).
-ai_group="${ai_group}#[fg=colour201]#(${SCRIPT_DIR}/../auto-switch/print-waiting-hint.sh)#[fg=green]#{@auto_switch_status_symbol}#[fg=colour203]#(${SCRIPT_DIR}/print_current_window_hint.sh)#{?@ai_agent_muted, 🔇,}#[default]"
+# The next eligible pane and navigation positions are relative to this view.
+waiting_hint="#[fg=colour201]#(${SCRIPT_DIR}/../auto-switch/print-waiting-hint.sh #{q:pane_id})#[default]"
+history_segment='#{?#{E:@jump-history-status}, #[norange]#{E:@jump-history-waiting}#{E:@jump-history-status}#[nobold]#[default],}'
 
-# Today's prompt progress against a usual day, off unless the global
-# @lm_progress option is set (conf-tma toggles it). tmux expands only the
-# chosen branch, so the job does not run while it is off.
-lm_segment="#{?@lm_progress,#(${SCRIPT_DIR}/print_lm_progress.sh) ,}"
-
-# Count first (bottom-left), then the prompt progress and the AI group, then
-# one plain-background cell before the session block so the block keeps the
-# theme's own one-cell pad.
-tmux set-option -g status-left "${history_segment} ${lm_segment}${ai_group} ${session_segment}"
+# The hint finishes the navigation group with the rank, then prints the pane's
+# task label and pending reason.
+pane_status="#[fg=colour203]#(${SCRIPT_DIR}/print_current_window_hint.sh #{q:pane_id})#{?@ai_agent_muted, 🔇,}#[default]"
+bond_button='#{?@bond_pane,#[range=user|menu_B]#[bg=colour103]#[fg=colour233]⇔#[norange default],}'
+tmux set-option -g status-left "${global_status}${lm_segment}${waiting_hint}${history_segment}${pane_status}${bond_button} ${session_segment}"
 
 status_left_length="$(tmux show-options -gqv status-left-length 2>/dev/null || true)"
 case "$status_left_length" in

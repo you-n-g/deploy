@@ -7,13 +7,12 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=ai_label.sh
 source "$SCRIPT_DIR/ai_label.sh"
 
-current_pane="$(tmux display-message -p '#{pane_id}' 2>/dev/null || true)"
+current_pane="${1:-$(tmux display-message -p '#{pane_id}' 2>/dev/null || true)}"
 [ -n "$current_pane" ] || exit 0
 current_window="$(tmux display-message -p -t "$current_pane" '#{window_id}' 2>/dev/null || true)"
 [ -n "$current_window" ] || exit 0
 
 hint=""
-in_auto_switch=0
 rank_label=""
 
 ranked="$(tmux show-options -gqv @auto_switch_ranked_panes 2>/dev/null || true)"
@@ -47,14 +46,14 @@ pane_rank() {
 
 ai_pane=""
 fallback_pane=""
-while IFS='|' read -r pane active attribute running background unread pending; do
+while IFS='|' read -r pane attribute running background unread pending; do
   [ -n "$pane" ] || continue
   current_rank="$(pane_rank "$pane" 2>/dev/null || true)"
   has_ai_signal=0
   if [ -n "$attribute$running$background$unread$pending$current_rank" ]; then
     has_ai_signal=1
   fi
-  if [ "$active" = "1" ] && [ "$has_ai_signal" = "1" ]; then
+  if [ "$pane" = "$current_pane" ] && [ "$has_ai_signal" = "1" ]; then
     ai_pane="$pane"
     hint="$attribute"
     break
@@ -63,7 +62,7 @@ while IFS='|' read -r pane active attribute running background unread pending; d
     fallback_pane="$pane"
     fallback_hint="$attribute"
   fi
-done < <(tmux list-panes -t "$current_window" -F '#{pane_id}|#{pane_active}|#{@ai_agent_attribute}|#{@ai_agent_running}|#{@ai_agent_background}|#{@ai_agent_unread}|#{@ai_agent_pending}' 2>/dev/null)
+done < <(tmux list-panes -t "$current_window" -F '#{pane_id}|#{@ai_agent_attribute}|#{@ai_agent_running}|#{@ai_agent_background}|#{@ai_agent_unread}|#{@ai_agent_pending}' 2>/dev/null)
 if [ -z "$ai_pane" ] && [ -n "$fallback_pane" ]; then
   ai_pane="$fallback_pane"
   hint="${fallback_hint:-}"
@@ -71,35 +70,21 @@ fi
 
 ai_pane_rank="$(pane_rank "$ai_pane" 2>/dev/null || true)"
 if [ -n "$ai_pane" ] && [ -n "$ai_pane_rank" ]; then
-  in_auto_switch=1
   rank_label="${ai_pane_rank}/${total}"
 fi
 pending="$(tmux show -pv -t "$current_pane" @ai_agent_pending 2>/dev/null || true)"
 
 clean_hint="$(printf '%s' "$hint" | strip_tmux_format)"
-if [ -n "$clean_hint" ] || [ -n "$rank_label" ]; then
-  # Separator from the mode symbol lives here so nothing is printed when the
-  # hint is empty.
+if [ -n "$rank_label" ]; then
+  printf ' #[fg=colour124,bold]%s#[nobold,fg=colour203]' "$rank_label"
+fi
+if [ -n "$clean_hint" ]; then
   printf ' '
-  if [ "$in_auto_switch" = "1" ]; then
-    printf '#[fg=colour124,bold]'
-  fi
-  if [ -n "$clean_hint" ]; then
-    if [ "$in_auto_switch" = "1" ]; then
-      printf '#[underscore]'
-    fi
-    ai_display_prefix "$clean_hint" 10
-  fi
   if [ -n "$rank_label" ]; then
-    if [ "$in_auto_switch" = "1" ]; then
-      printf '#[nounderscore]'
-    fi
-    if [ -n "$clean_hint" ]; then
-      printf ' '
-    fi
-    printf '%s' "$rank_label"
+    printf '#[fg=colour124,bold,underscore]'
   fi
-  if [ "$in_auto_switch" = "1" ]; then
+  ai_display_prefix "$clean_hint" 10
+  if [ -n "$rank_label" ]; then
     printf '#[nobold,nounderscore,fg=colour203]'
   fi
 fi

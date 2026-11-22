@@ -34,13 +34,12 @@ estimate_non_window_width() {
   fixed_right_width="$(tmux show-options -gqv @status-non-window-fixed-right-width 2>/dev/null || true)"
   case "$fixed_right_width" in
     ''|*[!0-9]*)
-      fixed_right_width=61
+      fixed_right_width=62
       ;;
   esac
 
-  # status-left is "<AI group><session segment>", and the AI group is already
-  # part of @status-non-window-fixed-right-width, so count only the session
-  # segment (gap, " #S " and its separator glyph) here.
+  # The fixed width includes the bond button and AI group. Count the session
+  # segment here (gap, " #S " and its separator glyph).
   left_width="$(tmux display-message -p -t "${session}:" '  #S  ' 2>/dev/null | visible_width)"
   host_width="$(tmux display-message -p -t "${session}:" '#h' 2>/dev/null | visible_width)"
   # Reserve the maximum fraction label (8/8), waiting marker and leading space, so
