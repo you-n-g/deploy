@@ -524,7 +524,7 @@ apply_pend_next() {
 }
 
 case "$state" in
-  init)
+  init|backend-switch)
     # Codex/Claude SessionStart can fire for resume/compact/status-bridge style
     # events inside a still-running tmux pane. Keep the existing attribute stable;
     # users can reset it explicitly from the AI pane picker when it is stale.
@@ -540,6 +540,10 @@ case "$state" in
     tmux set-option -pq -t "$pane_id" @ai_agent_unread 0
     tmux set-option -pqu -t "$pane_id" @ai_agent_woke 2>/dev/null || true
     tmux set-option -pqu -t "$pane_id" @ai_agent_pending 2>/dev/null || true
+    if [ "$state" = backend-switch ]; then
+      tmux set-option -pqu -t "$pane_id" @ai_agent_pend_next 2>/dev/null || true
+      release_waiters idle
+    fi
     ;;
   running)
     was_running="$(tmux show -pv -t "$pane_id" @ai_agent_running 2>/dev/null || true)"

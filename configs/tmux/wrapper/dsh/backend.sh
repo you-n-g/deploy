@@ -1,4 +1,6 @@
 tma_dsh_command() { printf 'dsh-tui\n'; }
+tma_dsh_installed() { command -v dsh-tui >/dev/null && command -v dsh >/dev/null; }
+tma_dsh_handoff_command() { tma_dsh_launch_command "" "" -- "$1"; }
 
 tma_dsh_launch_command() {
   local model="$1" effort="$2"
@@ -12,6 +14,11 @@ tma_dsh_headless_command() {
 }
 
 tma_dsh_session_id() { python3 "$TMA_WRAPPER_ROOT/dsh/session.py" id "$1"; }
+tma_dsh_history() {
+  local pane="$1" pid="$2" session
+  session="$(tma_dsh_session_id "$pid")" || return
+  python3 "$TMA_WRAPPER_ROOT/dsh/history.py" "$pid" "$pane" "$session" "${3:-markdown}"
+}
 
 tma_dsh_resume_command() {
   printf 'export VISUAL=%q DSH_TELEMETRY_DISABLED=1; ' "$HOME/deploy/helper_scripts/bin/vim-fast"

@@ -1,4 +1,5 @@
 tma_gemini_command() { printf 'geminir\n'; }
+tma_gemini_handoff_command() { tma_call gemini launch_command "" "" --prompt-interactive "$1"; }
 tma_gemini_session_id() { python3 "$TMA_WRAPPER_ROOT/gemini/session.py" id "$2" "$1"; }
 tma_gemini_history() { python3 "$TMA_WRAPPER_ROOT/gemini/history.py" "$2" "$1" "${3:-markdown}"; }
 tma_gemini_headless_command() {

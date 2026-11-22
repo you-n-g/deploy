@@ -130,7 +130,7 @@ fork 会沿当前 `/tree` 位置复制，不会误选日志末尾的其它分支
 ~/deploy/configs/tmux/wrapper/history.sh 'session:window.0' jsonl > /tmp/tma-history.jsonl
 ```
 
-入口自动识别 pane 的后端，调用 `history`；支持 Codex、Claude、Gemini 和 Pi。Markdown 只展开会话文字，JSONL 保留工具调用、工具结果、推理及元数据等全部原始记录。输出是执行时已落盘内容的快照，正在生成但尚未写入日志的内容需稍后再次导出。
+入口自动识别 pane 的后端，调用 `history`；支持 Codex、Claude、Gemini、Pi 和 DSH。Markdown 只展开会话文字，JSONL 保留工具调用、工具结果、推理及元数据等全部原始记录。输出是执行时已落盘内容的快照，正在生成但尚未写入日志的内容需稍后再次导出。
 
 Codex 复用当前会话 ID 定位，优先读取进程打开的 rollout，保留压缩之前的历史；没有打开文件时按确切会话 ID 在其 Codex 配置目录查找。Claude 复用当前会话/后台 job 的 ID，从 projects 日志中读取。找不到或匹配到多个日志、记录损坏时明确报错，不猜测“最近会话”，也不退回 tmux 屏幕抓取。远程会话的日志需要在保存日志的主机上导出。
 
@@ -142,6 +142,8 @@ Markdown 沿当前分支的 parentId 回溯，保留压缩前祖先消息，排�
 新会话尚未落盘时会明确报错，退出或切换会话会清理旧绑定。
 
 此入口不受 alternate screen、tmux history-limit 和 capture 的 `tail` 限制。其它后端只需实现自己的 `tma_<backend>_history`，尚未实现的后端返回 69。
+
+后端切换复用 `history` 导出 Markdown。目标后端通过 `installed` 声明本机 CLI 可用，再由 `handoff_command PROMPT` 生成带交接提示的交互式启动命令。默认把提示作为位置参数交给 `launch_command`，需要专用参数的后端可以覆盖 `handoff_command`。
 
 ## 新增后端
 

@@ -12,6 +12,8 @@ from pane_processes import agent_name
 
 AI_PROCESS_NAMES = {"claude", "codex", "pi", "dsh"}
 SESSION_ID_RE = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+DSH_LOCK_RE = re.compile(r"/sessions/[^/]+/([0-9a-fA-F-]{36})/session\.lock$")
+DSH_TITLE_MAX = 80
 Process = Tuple[int, str, str]
 
 
@@ -167,6 +169,95 @@ def claude_name(pid: int, pane_id: str, process: Process) -> str:
         return json.load(handle).get("name") or ""
 
 
+def dsh_home() -> Path:
+    return Path(os.environ.get("DSH_HOME", Path.home() / ".dsh"))
+
+
+def dsh_session_id(
+    pid: int,
+    processes: Dict[int, Process],
+    children: DefaultDict[int, List[int]],
+) -> str:
+    """The DSH session whose lock this process tree holds open."""
+    queue = deque([pid])
+    seen = set()
+    while queue:
+        current = queue.popleft()
+        if current in seen:
+            continue
+        seen.add(current)
+        try:
+            descriptors = Path(f"/proc/{current}/fd").iterdir()
+        except (FileNotFoundError, PermissionError, ProcessLookupError):
+            descriptors = []
+        for descriptor in descriptors:
+            try:
+                target = os.readlink(descriptor)
+            except OSError:
+                continue
+            match = DSH_LOCK_RE.search(target)
+            if match:
+                return match.group(1)
+        queue.extend(children[current])
+    return ""
+
+
+def clean_name(name: str) -> str:
+    # Titles can start with the prompt marker or quotes copied from the TUI.
+    name = re.sub(r"^[\s›»>•*\-–—\"'“”‘’]+", "", name or "")
+    name = re.sub(r"\s+", " ", name).strip().strip("\"'“”‘’")
+    return name[:DSH_TITLE_MAX]
+
+
+def dsh_title(session_id: str) -> str:
+    """Session title from the projection cache, else from the session log."""
+    if not session_id:
+        return ""
+    cache = dsh_home() / "storages" / "session_projcache" / "sessions" / f"{session_id}.json"
+    try:
+        rows = json.loads(cache.read_text())["record"]["rows"]
+        value = (rows.get("title") or {}).get("val")
+        if isinstance(value, str) and value.strip():
+            return clean_name(value)
+    except (FileNotFoundError, KeyError, json.JSONDecodeError):
+        pass
+
+    # A migrated session has no projection row yet; the log is authoritative.
+    for log in dsh_home().glob(f"sessions/*/{session_id}/session.v4.jsonl.zstd"):
+        try:
+            raw = subprocess.run(["zstd", "-dc", str(log)], capture_output=True, timeout=10).stdout
+        except (OSError, subprocess.SubprocessError):
+            break
+        title = ""
+        for line in raw.decode("utf-8", "replace").splitlines():
+            if '"session/title"' not in line:
+                continue
+            try:
+                candidate = json.loads(line).get("data", {}).get("title") or ""
+            except json.JSONDecodeError:
+                continue
+            if candidate:
+                title = candidate
+        if title:
+            return clean_name(title)
+    return ""
+
+
+def window_names(pane_ids: Iterable[str]) -> Dict[str, Tuple[str, str]]:
+    """Window name and retained TMA name for each requested pane."""
+    output = subprocess.check_output(
+        ["tmux", "list-panes", "-a", "-F", "#{pane_id}\x1f#{window_name}\x1f#{@tma_switch_name}"],
+        universal_newlines=True,
+    )
+    wanted = set(pane_ids)
+    names = {}
+    for line in output.splitlines():
+        pane_id, window_name, retained_name = line.split("\x1f", 2)
+        if pane_id in wanted:
+            names[pane_id] = clean_name(window_name), retained_name
+    return names
+
+
 def session_names(pane_ids: List[str]) -> Dict[str, str]:
     roots = pane_roots(pane_ids)
     processes, children = process_snapshot(roots.values())
@@ -180,12 +271,15 @@ def session_names(pane_ids: List[str]) -> Dict[str, str]:
         if agent and agent[1] == "codex"
     }
     indexed_names = codex_names(codex_ids.values())
+    pane_names = window_names(pane_ids)
 
     names = {}
     for pane_id in pane_ids:
         agent = agents[pane_id]
         if not agent:
             names[pane_id] = ""
+        elif pane_names[pane_id][1]:
+            names[pane_id] = pane_names[pane_id][1]
         elif agent[1] == "codex":
             names[pane_id] = indexed_names.get(codex_ids[pane_id], "")
         elif agent[1] == "pi":
@@ -200,7 +294,10 @@ def session_names(pane_ids: List[str]) -> Dict[str, str]:
                 raise RuntimeError('Stale Pi session metadata for ' + pane_id)
             names[pane_id] = binding['name']
         elif agent[1] == "dsh":
-            names[pane_id] = ""
+            names[pane_id] = (
+                dsh_title(dsh_session_id(agent[0], processes, children))
+                or pane_names[pane_id][0]
+            )
         else:
             names[pane_id] = claude_name(agent[0], pane_id, processes[agent[0]])
     return names

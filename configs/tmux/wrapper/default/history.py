@@ -55,9 +55,13 @@ def text_content(content):
 
 
 def export(path, backend, session, pane, format, messages):
+    data, rows = snapshot(path)
+    export_rows(path, backend, session, pane, format, messages, data, rows)
+
+
+def export_rows(path, backend, session, pane, format, messages, data, rows):
     if format not in ('markdown', 'jsonl'):
         raise ValueError('Unsupported history format: ' + format)
-    data, rows = snapshot(path)
     if format == 'jsonl':
         sys.stdout.buffer.write(data)
         return

@@ -123,4 +123,6 @@ Codex 的 `UserPromptSubmit` 可能在自动压缩之后才触发。TUI tracker 
 
 `prefix + u` 再按 `R`：将当前 tmux server 所有 session 的 TMA 标为已读，清除 unread / woke 标记，保留 running、background、pending、done 和最近访问记录。
 
+`prefix + u` 再按 `b` 可以为当前 TMA 选择另一个已安装的后端。空闲 pane 会原地启动目标 CLI，并由交接回合读取上一个会话的对话。原会话 ID 和回退命令写入 `tma-backend-switch` skill 下的交接单。菜单会标明会话 ID 不可用时将启动新会话。
+
 改完跑 `python3 -m unittest configs/tmux/tests/test_state_symbols.py`：它检查画了某个符号的文件把同一族的符号都画了（比如有 unread 的 ◉ 就要有 woke 的 ☀），以及序列编辑器认识每种状态。加了新符号就把它补进测试里的 `FAMILIES` / `WORD_FILES`。
