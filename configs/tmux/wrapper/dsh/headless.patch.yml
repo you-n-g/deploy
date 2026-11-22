@@ -1,0 +1,4 @@
+# The stock headless profile disables the local credential store.
+# TMA helpers use the same configured API credential as interactive DSH.
+- id: credentials
+  disabled: false

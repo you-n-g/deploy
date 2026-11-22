@@ -10,7 +10,8 @@ tma_dsh_launch_command() {
 }
 
 tma_dsh_headless_command() {
-  printf 'cd -- %q || exit 1; DSH_TELEMETRY_DISABLED=1 dsh --profile headless --permission-mode danger-full-access - > %q' "$2" "$3"
+  printf 'cd -- %q || exit 1; DSH_TELEMETRY_DISABLED=1 dsh --profile headless --patch %q --permission-mode danger-full-access - > %q' \
+    "$2" "$TMA_WRAPPER_ROOT/dsh/headless.patch.yml" "$3"
 }
 
 tma_dsh_session_id() { python3 "$TMA_WRAPPER_ROOT/dsh/session.py" id "$1"; }

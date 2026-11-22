@@ -25,6 +25,20 @@ class DshWrapperTest(unittest.TestCase):
             universal_newlines=True, **kwargs,
         )
 
+    def test_headless_uses_the_local_credentials_service(self):
+        with tempfile.TemporaryDirectory(prefix='dsh headless ', dir='/tmp') as directory:
+            output = Path(directory) / 'answer file'
+            launch = self.call('headless_command', '%0', directory, str(output))
+            self.assertEqual(launch.returncode, 0, launch.stderr)
+            script = 'dsh() { printf "%s\\n" "$@"; }; ' + launch.stdout
+            subprocess.run(['zsh', '-f', '-c', script], check=True)
+            patch = DSH / 'headless.patch.yml'
+            self.assertEqual(output.read_text().splitlines(), [
+                '--profile', 'headless', '--patch', str(patch),
+                '--permission-mode', 'danger-full-access', '-',
+            ])
+            self.assertEqual(yaml.safe_load(patch.read_text()), [{'id': 'credentials', 'disabled': False}])
+
     def test_cli_install_seeds_permission_without_gateway(self):
         with tempfile.TemporaryDirectory(prefix='dsh-permission-', dir='/tmp') as directory:
             home = Path(directory)
