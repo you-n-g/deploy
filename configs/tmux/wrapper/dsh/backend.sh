@@ -2,10 +2,15 @@ tma_dsh_command() { printf 'dsh-tui\n'; }
 tma_dsh_installed() { command -v dsh-tui >/dev/null && command -v dsh >/dev/null; }
 tma_dsh_handoff_command() { tma_dsh_launch_command "" "" -- "$1"; }
 
+# DSH_PERMISSION_MODE is the harness launch pin: it outranks both the remembered
+# preset (~/.dsh-tui/permission.json, seeded for plain `dsh-tui` launches) and
+# the guard that keeps a resumed session on the planes already in its log, so a
+# resumed or forked TMA starts in YOLO too. The approval policy derives from it
+# (danger-full-access => never ask).
 tma_dsh_launch_command() {
   local model="$1" effort="$2"
   shift 2
-  printf 'export VISUAL=%q DSH_TELEMETRY_DISABLED=1; ' "$HOME/deploy/helper_scripts/bin/vim-fast"
+  printf 'export VISUAL=%q DSH_TELEMETRY_DISABLED=1 DSH_PERMISSION_MODE=danger-full-access; ' "$HOME/deploy/helper_scripts/bin/vim-fast"
   tma_default_launch_command "$model" "$effort" "$@"
 }
 
@@ -22,7 +27,7 @@ tma_dsh_history() {
 }
 
 tma_dsh_resume_command() {
-  printf 'export VISUAL=%q DSH_TELEMETRY_DISABLED=1; ' "$HOME/deploy/helper_scripts/bin/vim-fast"
+  printf 'export VISUAL=%q DSH_TELEMETRY_DISABLED=1 DSH_PERMISSION_MODE=danger-full-access; ' "$HOME/deploy/helper_scripts/bin/vim-fast"
   tma_quote_command dsh-tui --resume "$1"
 }
 

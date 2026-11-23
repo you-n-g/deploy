@@ -151,18 +151,19 @@ class DshWrapperTest(unittest.TestCase):
         launch = self.call('launch_command', 'gemini-2.5-pro $(false)', '')
         self.assertEqual(launch.returncode, 0, launch.stderr)
         actual = subprocess.check_output(
-            ['zsh', '-f', '-c', 'dsh-tui() { printf "%s\\0%s\\0%s\\0" "$VISUAL" "$DSH_TELEMETRY_DISABLED" "$TMUX_AI_MODEL"; }; ' + launch.stdout]
+            ['zsh', '-f', '-c', 'dsh-tui() { printf "%s\\0%s\\0%s\\0%s\\0" "$VISUAL" "$DSH_TELEMETRY_DISABLED" "$DSH_PERMISSION_MODE" "$TMUX_AI_MODEL"; }; ' + launch.stdout]
         ).decode().split('\0')[:-1]
         self.assertTrue(actual[0].endswith('/helper_scripts/bin/vim-fast'), actual)
         self.assertEqual(actual[1], '1')
-        self.assertEqual(actual[2], 'gemini-2.5-pro $(false)')
+        self.assertEqual(actual[2], 'danger-full-access')
+        self.assertEqual(actual[3], 'gemini-2.5-pro $(false)')
 
         resume = self.call('resume_command', '323cee5d-dfa4-4370-b5dd-a212abb9126d')
         resumed = subprocess.check_output(
-            ['zsh', '-f', '-c', 'dsh-tui() { printf "%s\\0" "$VISUAL" "$DSH_TELEMETRY_DISABLED" "$@"; }; ' + resume.stdout]
+            ['zsh', '-f', '-c', 'dsh-tui() { printf "%s\\0" "$VISUAL" "$DSH_TELEMETRY_DISABLED" "$DSH_PERMISSION_MODE" "$@"; }; ' + resume.stdout]
         ).decode().split('\0')[:-1]
         self.assertTrue(resumed[0].endswith('/helper_scripts/bin/vim-fast'), resumed)
-        self.assertEqual(resumed[1:], ['1', '--resume', '323cee5d-dfa4-4370-b5dd-a212abb9126d'])
+        self.assertEqual(resumed[1:], ['1', 'danger-full-access', '--resume', '323cee5d-dfa4-4370-b5dd-a212abb9126d'])
         self.assertEqual(self.call('foreground_busy', 'quiet thinking screen').returncode, 0)
 
         with tempfile.TemporaryDirectory(prefix='dsh-proc-', dir='/tmp') as proc_dir:
