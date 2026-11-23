@@ -1,12 +1,24 @@
 #!/usr/bin/env python3
 """Configure DeepSeek Harness (DSH) from local gateway settings."""
 
+import argparse
 import json
 import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import yaml
 
 from seed_permission_default import seed_permission_default
+
+
+TMA_PLUGIN_PATCH = {'insert': [{
+    'id': 'dsh-tma',
+    'name': str(Path(__file__).resolve().with_name('tma.mjs')),
+}]}
+
+
+def dsh_home():
+    return Path(os.environ.get('DSH_HOME') or (Path.home() / '.dsh'))
 
 
 def gateway_env():
@@ -23,11 +35,45 @@ def gateway_env():
 
 
 def write_private(path, text):
+    path = path.resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, 'w') as handle:
-        handle.write(text)
-    path.chmod(0o600)
+    # DSH watches its patch file while running. Publish complete YAML in one rename.
+    with TemporaryDirectory(dir=path.parent) as directory:
+        staged = Path(directory) / path.name
+        staged.write_text(text)
+        staged.chmod(0o600)
+        staged.replace(path)
+
+
+def ensure_tma_plugin():
+    path = dsh_home() / 'cordis.patch.yml'
+    if not path.exists():
+        write_private(path, yaml.safe_dump([TMA_PLUGIN_PATCH], sort_keys=False))
+        return
+
+    text = path.read_text()
+    # Read the patch without evaluating DSH's !!js expressions. Insert into the
+    # original text so user comments and expressions survive unchanged.
+    root = yaml.compose(text, Loader=yaml.BaseLoader)
+    if not isinstance(root, yaml.SequenceNode):
+        raise ValueError('{} must contain a YAML sequence of DSH patches'.format(path))
+    patches = yaml.load(text, Loader=yaml.BaseLoader)
+    if any(entry.get('id') == 'dsh-tma' for patch in patches for entry in patch.get('insert', [])):
+        return
+
+    if root.flow_style:
+        offset = root.start_mark.index + 1
+        addition = json.dumps(TMA_PLUGIN_PATCH) + (', ' if patches else '')
+        updated = text[:offset] + addition + text[offset:]
+    else:
+        offset = root.end_mark.index
+        prefix = text[:offset]
+        if prefix and not prefix.endswith('\n'):
+            prefix += '\n'
+        addition = yaml.safe_dump([TMA_PLUGIN_PATCH], sort_keys=False)
+        indent = ' ' * root.start_mark.column
+        updated = prefix + ''.join(indent + line for line in addition.splitlines(keepends=True)) + text[offset:]
+    write_private(path, updated)
 
 
 def update_credentials(path, api_key):
@@ -101,11 +147,10 @@ def configure():
     default_model = local['model']
     base_url = gateway['GOOGLE_GEMINI_BASE_URL'].rstrip('/') + '/v1beta'
 
-    dsh_home = Path(os.environ.get('DSH_HOME') or (Path.home() / '.dsh'))
-    dsh_home.mkdir(parents=True, exist_ok=True)
-    update_credentials(dsh_home / '.credentials.yaml', gateway['GEMINI_API_KEY'])
+    home = dsh_home()
+    home.mkdir(parents=True, exist_ok=True)
+    update_credentials(home / '.credentials.yaml', gateway['GEMINI_API_KEY'])
 
-    tma_plugin = str(Path(__file__).resolve().with_name('tma.mjs'))
     patch = [
         {'id': 'credentials', 'disabled': False},
         {
@@ -130,14 +175,10 @@ def configure():
                 'reasoningEffort': 'high',
             },
         },
-        {
-            'insert': [
-                {'id': 'dsh-tma', 'name': tma_plugin},
-            ],
-        },
+        TMA_PLUGIN_PATCH,
     ]
     write_private(
-        dsh_home / 'cordis.patch.yml',
+        home / 'cordis.patch.yml',
         yaml.safe_dump(patch, default_flow_style=False, allow_unicode=True),
     )
 
@@ -149,4 +190,9 @@ def configure():
 
 
 if __name__ == '__main__':
-    configure()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--tma-only', action='store_true', help='register the TMA plugin without configuring a gateway')
+    if parser.parse_args().tma_only:
+        ensure_tma_plugin()
+    else:
+        configure()

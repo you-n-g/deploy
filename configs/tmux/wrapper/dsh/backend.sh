@@ -43,5 +43,6 @@ tma_dsh_install_cli() {
   if ! command -v dsh >/dev/null || ! command -v dsh-tui >/dev/null; then
     npm install -g @deepseek-ai/dsh@0.2.2-rc.3 @deepseek-harness-tui/dsh-tui@0.20.1 || return
   fi
-  python3 "$TMA_WRAPPER_ROOT/dsh/seed_permission_default.py"
+  python3 "$TMA_WRAPPER_ROOT/dsh/seed_permission_default.py" || return
+  python3 "$TMA_WRAPPER_ROOT/dsh/configure.py" --tma-only
 }

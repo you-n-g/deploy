@@ -54,11 +54,22 @@ class DshWrapperTest(unittest.TestCase):
             self.assertEqual(installed.returncode, 0, installed.stderr)
             prefs = home / '.dsh-tui/permission.json'
             self.assertEqual(json.loads(prefs.read_text()), {'permission': 'danger-full-access'})
+            patch_path = home / '.dsh/cordis.patch.yml'
+            plugin_patch = yaml.safe_load(patch_path.read_text())
+            self.assertEqual(plugin_patch, [{'insert': [{'id': 'dsh-tma', 'name': str(DSH / 'tma.mjs')}]}])
 
+            provider_patch = '# Local provider settings\n- id: provider\n  config: !!js process.cwd()\n'
+            patch_path.write_text(provider_patch)
             prefs.write_text('{"permission": "workspace-write"}\n')
             installed = self.call('install_cli', env=env)
             self.assertEqual(installed.returncode, 0, installed.stderr)
             self.assertEqual(json.loads(prefs.read_text()), {'permission': 'workspace-write'})
+            expected = provider_patch + yaml.safe_dump(plugin_patch, sort_keys=False)
+            self.assertEqual(patch_path.read_text(), expected)
+
+            installed = self.call('install_cli', env=env)
+            self.assertEqual(installed.returncode, 0, installed.stderr)
+            self.assertEqual(patch_path.read_text(), expected)
 
     def test_configure_writes_local_gateway_and_preserves_existing_state(self):
         with tempfile.TemporaryDirectory(prefix='dsh-config-', dir='/tmp') as directory:
