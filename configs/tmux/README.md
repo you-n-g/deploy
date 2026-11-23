@@ -106,6 +106,7 @@ pane 的状态存在 pane option 里（`@ai_agent_running` / `_background` / `_p
 | 位置 | 文件 | 画法 |
 | --- | --- | --- |
 | 底部窗口列表 | `script/refresh_status_right.sh` 的 `decorate_window_status` | tmux 格式串里的 `state_symbol`；脚本只装饰一次，已运行的 tmux 要手动改 `window-status-format` / `window-status-current-format` 或重启 |
+| 排名前的月相 | `auto-switch/print-activity-moon.py` | 连续 auto-switch 开启时显示。亮面表示序列中在工作的 TMA 占比。🌒 🌓 🌔 用于初始显示或占比上升，🌘 🌗 🌖 对应上次下降。🌑 和 🌕 分别表示 0% 和 100%。已完成、挂起、已关闭和普通 pane 不参与统计 |
 | 左下角计数 | `script/print_ai_status.sh` | running / `~`background / `!`unread 的数量 |
 | `prefix + g` / `C-g` 选择器 | `ai/pane_list.awk`（`ai/lib.sh` 批量读取状态） | 符号、`[unread]` 这类标签、排序键；图例在 `ai/get_ai_pane.sh` 的 header；光标起点在 `_fzf_start_pos` 按标签找 |
 | `prefix + C-a` 序列编辑器 | `auto-switch/sequence_edit.py` 的 `state_label`（状态写成单词）、`auto-switch/sequence.sh` 的 vim 高亮（`AutoSwitchState*`）和 `format_sequence.py` 的 `state_symbol`（加载 / 显示序列时消息里的符号） | |

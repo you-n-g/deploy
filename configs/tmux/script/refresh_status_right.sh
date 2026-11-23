@@ -110,19 +110,19 @@ status_right="${status_right}#[fg=green]#(${SCRIPT_DIR}/print_resource_status.sh
 status_right="${status_right} #[fg=yellow]#(df -h ${mount_path} 2>/dev/null | awk 'NR==2 {print \"${display_path} \" \$5 \" \" \$4}')#[default]"
 tmux set-option -g status-right "$status_right"
 
-# Server-wide counts, loop mode and prompt progress.
-global_status="#[fg=cyan]🤖 #(${SCRIPT_DIR}/print_ai_status.sh)#[default]#[fg=green]#{@auto_switch_status_symbol}#[default]"
+global_status="#[fg=cyan]#(${SCRIPT_DIR}/print_ai_status.sh)#[default]"
 lm_segment="#{?@lm_progress, #(${SCRIPT_DIR}/print_lm_progress.sh),}"
 
 # The next eligible pane and navigation positions are relative to this view.
 waiting_hint="#[fg=colour201]#(${SCRIPT_DIR}/../auto-switch/print-waiting-hint.sh #{q:pane_id})#[default]"
 history_segment='#{?#{E:@jump-history-status}, #[norange]#{E:@jump-history-waiting}#{E:@jump-history-status}#[nobold]#[default],}'
+moon="#{?@auto_switch_mode_token, #[fg=green]#(${SCRIPT_DIR}/../auto-switch/print-activity-moon.py)#[default],}"
 
 # The hint finishes the navigation group with the rank, then prints the pane's
 # task label and pending reason.
 pane_status="#[fg=colour203]#(${SCRIPT_DIR}/print_current_window_hint.sh #{q:pane_id})#{?@ai_agent_muted, 🔇,}#[default]"
 bond_button='#{?@bond_pane,#[range=user|menu_B]#[bg=colour103]#[fg=colour233]⇔#[norange default],}'
-tmux set-option -g status-left "${global_status}${lm_segment}${waiting_hint}${history_segment}${pane_status}${bond_button} ${session_segment}"
+tmux set-option -g status-left "${global_status}${lm_segment}${waiting_hint}${history_segment}${moon}${pane_status}${bond_button} ${session_segment}"
 
 status_left_length="$(tmux show-options -gqv status-left-length 2>/dev/null || true)"
 case "$status_left_length" in

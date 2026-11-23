@@ -18,18 +18,9 @@ refresh_status() {
   tmux refresh-client -S 2>/dev/null || true
 }
 
-set_status_symbol() {
-  tmux set-option -gq @auto_switch_status_symbol " ↻"
-}
-
-clear_status_symbol() {
-  tmux set-option -guq @auto_switch_status_symbol 2>/dev/null || true
-}
-
 clear_mode_state() {
   tmux set-option -guq @auto_switch_mode_token 2>/dev/null || true
   tmux set-option -guq @auto_switch_mode_pid 2>/dev/null || true
-  clear_status_symbol
   refresh_status
 }
 
@@ -88,7 +79,6 @@ trap cleanup EXIT INT TERM HUP
 
 tmux set-option -gq @auto_switch_mode_pid "$$"
 tmux set-option -gq @auto_switch_mode_token "$token"
-set_status_symbol
 refresh_status
 tmux wait-for -S ai-agent-state 2>/dev/null || true
 
