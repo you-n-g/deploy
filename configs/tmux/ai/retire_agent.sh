@@ -8,7 +8,8 @@
 #   clauder --resume <id>      codexr resume <id>
 #
 # The project is the git root of the pane's directory (the pane's directory when
-# it is not in a repo). Refuses a pane that is running or has background work,
+# it is not in a repo). TMA_RETIRED_AGENT_LOG can specify a different log path.
+# Refuses a pane that is running or has background work,
 # and one whose session id cannot be found: closing it would lose the session.
 #
 # usage: retire_agent.sh PANE SUMMARY
@@ -34,7 +35,7 @@ resume="$(tma_call "$tool" resume_command "$session_id")" || fail "cannot resume
 IFS=$'\t' read -r label cwd panes < <(tmux display-message -p -t "$pane" \
   '#{session_name}:#{window_index}.#{pane_index} #{window_name}	#{pane_current_path}	#{window_panes}')
 root="$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$cwd")"
-log="$root/.tma/retired-agents.md"
+log="${TMA_RETIRED_AGENT_LOG:-$root/.tma/retired-agents.md}"
 mkdir -p "$(dirname "$log")"
 cat >>"$log" <<EOF
 

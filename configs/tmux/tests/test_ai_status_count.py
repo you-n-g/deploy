@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -12,6 +13,7 @@ import unittest
 
 TMUX_DIR = Path(__file__).resolve().parents[1]
 PRINT_STATUS = str(TMUX_DIR / "script/print_ai_status.sh")
+PRINT_SUMMARY = str(TMUX_DIR / "script/print_ai_window_summary.sh")
 PRINT_MOON = str(TMUX_DIR / "auto-switch/print-activity-moon.py")
 
 
@@ -69,6 +71,37 @@ class AiStatusCountTest(unittest.TestCase):
         p_done = self.make_unread_window("finished", tma_created=0)
         self.tmux("set-option", "-pq", "-t", p_done, "@ai_agent_done", "1")
         self.assertEqual(self.status(), "0")
+
+    def test_recent_status_keeps_the_newest_complete_labels(self):
+        agent = Path(self.temp.name) / "codex"
+        shutil.copy2(sys.executable, agent)
+        panes = {}
+        for rank in (4, 2, 5, 1, 3):
+            pane = self.tmux(
+                "new-window", "-d", "-t", "work:", "-P", "-F", "#{pane_id}",
+                str(agent), "-c", "import time; time.sleep(600)",
+            )
+            self.tmux("set-option", "-p", "-t", pane, "@last_visit", str(10 - rank))
+            self.tmux("set-option", "-p", "-t", pane, "@ai_agent_attribute", f"{rank}北")
+            panes[rank] = pane
+
+        deadline = time.monotonic() + 3
+        while self.tmux("list-panes", "-s", "-F", "#{pane_current_command}").splitlines().count("codex") < len(panes):
+            self.assertLess(time.monotonic(), deadline, "agent fixtures did not start")
+            time.sleep(0.02)
+
+        current = self.tmux("display-message", "-p", "-t", "work:0", "#{pane_id}")
+
+        def summary(width, current_pane=current):
+            return subprocess.check_output(
+                ["bash", PRINT_SUMMARY, str(width), current_pane], env=self.env, text=True,
+            )
+
+        clipped = summary(13)
+        self.assertEqual(re.sub(r"#\[[^\]]+\]", "", clipped), "1北2北3北4北")
+        self.assertIn(f"range=user|aip_{panes[1][1:]}", clipped)
+        self.assertEqual(re.sub(r"#\[[^\]]+\]", "", summary(15)), "1北2北3北4北5北")
+        self.assertEqual(re.sub(r"#\[[^\]]+\]", "", summary(12, panes[1])), "2北3北4北5北")
 
     def test_moon_counts_only_available_ranked_agents(self):
         agent = Path(self.temp.name) / "codex"

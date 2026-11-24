@@ -6,6 +6,9 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/../ai/lib.sh"
 source "$SCRIPT_DIR/ai_label.sh"
 
+remaining_width="${1:?usage: print_ai_window_summary.sh CLIENT_WIDTH CURRENT_PANE}"
+current_pane="${2:?usage: print_ai_window_summary.sh CLIENT_WIDTH CURRENT_PANE}"
+
 max_items="$(tmux show-options -gqv @status-ai-window-summary-count 2>/dev/null || true)"
 case "$max_items" in
   ''|*[!0-9]*)
@@ -22,21 +25,18 @@ rows="$(printf '%s\n' "$rows" |
   _tmuxg_filter_blacklisted_session_rows)"
 [ -n "$rows" ] || exit 0
 
-current_target="$(tmux display-message -p '#{session_name}:#{window_index}.#{pane_index}' 2>/dev/null || true)"
 current_is_ai=0
-if [ -n "$current_target" ]; then
-  while IFS=$'\t' read -r _last_visit pane_target _window_name _pane_id _pane_pid _activity_epoch _unread _running _background _pending _pane_path _attribute; do
-    if [ "$pane_target" = "$current_target" ]; then
-      current_is_ai=1
-      break
-    fi
-  done <<< "$rows"
-fi
+while IFS=$'\t' read -r _last_visit _pane_target _window_name pane_id _rest; do
+  if [ "$pane_id" = "$current_pane" ]; then
+    current_is_ai=1
+    break
+  fi
+done <<< "$rows"
 
 count=0
 while IFS=$'\t' read -r _last_visit pane_target window_name pane_id _pane_pid _activity_epoch unread running background pending _pane_path attribute; do
   [ -n "$pane_target" ] || continue
-  [ "$pane_target" != "$current_target" ] || continue
+  [ "$pane_id" != "$current_pane" ] || continue
 
   count=$((count + 1))
   [ "$count" -le "$max_items" ] || break
@@ -79,6 +79,14 @@ while IFS=$'\t' read -r _last_visit pane_target window_name pane_id _pane_pid _a
   elif [ "$background" = "1" ]; then
     label="◒${label}"
   fi
+
+  # A right-aligned tmux segment loses its left edge on overflow. Fit complete
+  # labels in recency order here so the newest ones keep their place.
+  literal_label="${label//#/##}"
+  literal_label="${literal_label//\}/#\}}"
+  label_width="$(tmux display-message -p "#{w;l:${literal_label}}")"
+  [ "$label_width" -le "$remaining_width" ] || break
+  remaining_width=$((remaining_width - label_width))
 
   printf '#[range=user|%s]#[bg=%s,fg=%s]%s%s%s#[norange default]' \
     "$range_id" "$bg" "$fg" \
