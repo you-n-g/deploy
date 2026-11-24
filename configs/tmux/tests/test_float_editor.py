@@ -141,12 +141,12 @@ class FloatEditorTest(unittest.TestCase):
         self.tmux("send-keys", "-t", self.pane, "initial text")
         self.wait_for(lambda: "initial text" in self.tmux("capture-pane", "-p", "-t", self.pane))
 
-        # Ctrl+G opens vim-fast in a floating pane; normal-mode `q` saves and quits.
+        # Ctrl+G opens vim-fast and returns the draft even from insert mode.
         self.tmux("send-keys", "-t", self.pane, "C-g")
         self.wait_for(lambda: len(self.floats()) == 1)
         floating = self.floats()[0]
         self.wait_for(lambda: "initial text" in self.tmux("capture-pane", "-p", "-t", floating))
-        self.tmux("send-keys", "-t", floating, "gg^C", "from fastvim popup", "Escape", "q")
+        self.tmux("send-keys", "-t", floating, "gg^C", "from fastvim popup", "C-g")
         self.wait_for(lambda: self.floats() == [])
         self.wait_for(lambda: "from fastvim popup" in self.tmux("capture-pane", "-p", "-t", self.pane))
         self.assert_clean()
@@ -176,7 +176,7 @@ class FloatEditorTest(unittest.TestCase):
         self.wait_for(lambda: questions[1] in self.tmux("capture-pane", "-p", "-t", floating))
         self.tmux("send-keys", "-t", floating, "g2")
         self.assertEqual(self.file.read_text(), "draft prompt\n")
-        self.tmux("send-keys", "-t", floating, "q")
+        self.tmux("send-keys", "-t", floating, "C-w", "k", "C-g")
         self.assertEqual(process.wait(timeout=5), 0, process.stderr.read().decode())
         self.assertEqual(self.file.read_text(), "draft prompt\n\nHow do the two rollbacks compare?\n")
         self.assertEqual(self.sentences.read_text(), "0 saved sentence\n")

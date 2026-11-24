@@ -14,4 +14,8 @@ syntax on
 " q in normal mode: save (only if changed) and quit, handing the text back.
 " BufWriteCmd keeps the sentence list out of that file.
 nnoremap q :x<CR>
+" Ctrl+G returns to the composer from either split.
+nnoremap <silent> <C-G> :xall<CR>
+inoremap <silent> <C-G> <Esc>:xall<CR>
+xnoremap <silent> <C-G> <Esc>:xall<CR>
 execute 'source' fnameescape(fnamemodify(resolve(expand('<sfile>:p')), ':h') . '/fast-sentences.vim')
