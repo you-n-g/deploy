@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
+# Print the next eligible pane's glyph on stdout, coloured by its prediction status.
 set -euo pipefail
-
-# Print a small status hint when the auto-switch sequence has a higher
-# priority usable pane than the user's current pane.
 
 ranked="$(tmux show-option -gqv @auto_switch_ranked_panes 2>/dev/null || true)"
 [ -n "$ranked" ] || exit 0
@@ -10,14 +8,14 @@ ranked="$(tmux show-option -gqv @auto_switch_ranked_panes 2>/dev/null || true)"
 current_pane="${1:-$(tmux display-message -p '#{pane_id}' 2>/dev/null || true)}"
 [ -n "$current_pane" ] || exit 0
 
-pane_rows="$(tmux list-panes -a -F '#{pane_id}|#{@ai_agent_running}|#{@ai_agent_background}|#{@ai_agent_unread}|#{@ai_agent_pending}|#{@ai_agent_done}|#{@ai_agent_woke}' 2>/dev/null || true)"
+pane_rows="$(tmux list-panes -a -F '#{pane_id}|#{@ai_agent_running}|#{@ai_agent_background}|#{@ai_agent_unread}|#{@ai_agent_pending}|#{@ai_agent_done}|#{@ai_agent_woke}|#{?#{==:#{@tma_next_question_enabled},on},#{@tma_next_question_status},}' 2>/dev/null || true)"
 
 lookup_pane_state() {
-  local wanted="$1" pane running background unread pending done woke
+  local wanted="$1" pane running background unread pending done woke next_question_status
 
-  while IFS='|' read -r pane running background unread pending done woke; do
+  while IFS='|' read -r pane running background unread pending done woke next_question_status; do
     [ "$pane" = "$wanted" ] || continue
-    printf '%s|%s|%s|%s|%s|%s\n' "$running" "$background" "$unread" "$pending" "$done" "$woke"
+    printf '%s|%s|%s|%s|%s|%s|%s\n' "$running" "$background" "$unread" "$pending" "$done" "$woke" "$next_question_status"
     return 0
   done <<< "$pane_rows"
 
@@ -44,24 +42,21 @@ state_symbol() {
   fi
 }
 
-best_pane=""
-best_symbol=""
 for candidate in $ranked; do
+  [ "$candidate" != "$current_pane" ] || continue
   row="$(lookup_pane_state "$candidate" || true)"
   [ -n "$row" ] || continue
-  IFS='|' read -r running background unread pending done woke <<< "$row"
+  IFS='|' read -r running background unread pending done woke next_question_status <<< "$row"
   if [ "$running" != "1" ] \
     && { [ "$background" != "1" ] || [ "$unread" = "1" ]; } \
     && [ -z "$pending" ] \
     && [ -z "$done" ]; then
-    best_pane="$candidate"
-    best_symbol="$(state_symbol "$running" "$background" "$unread" "$pending" "$woke")"
+    case "$next_question_status" in
+      ready) colour=colour82 ;;
+      working) colour=colour220 ;;
+      *) colour=colour201 ;;
+    esac
+    printf ' #[fg=%s]%s' "$colour" "$(state_symbol "$running" "$background" "$unread" "$pending" "$woke")"
     break
   fi
 done
-
-[ -n "$best_pane" ] || exit 0
-[ "$best_pane" = "$current_pane" ] && exit 0
-
-# Supply spacing only when a different pane is available.
-printf ' %s' "$best_symbol"

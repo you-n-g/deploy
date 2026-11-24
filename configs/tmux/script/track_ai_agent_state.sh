@@ -53,6 +53,8 @@ set -eu
 # - @ai_agent_attribute:
 #   A short generated description of the pane's current task. It is generated
 #   lazily once and kept stable across later prompts until init/reset clears it.
+# - @tma_next_question_status:
+#   Prediction state used by the status bar. Ready means questions are available.
 # - @ai_agent_orchestrator_idle_notified_activity:
 #   The tmux #{window_activity} value from the last idle notification sent to
 #   the session's orchestrator window. It prevents sending the same idle update
@@ -540,6 +542,9 @@ case "$state" in
     tmux set-option -pq -t "$pane_id" @ai_agent_unread 0
     tmux set-option -pqu -t "$pane_id" @ai_agent_woke 2>/dev/null || true
     tmux set-option -pqu -t "$pane_id" @ai_agent_pending 2>/dev/null || true
+    tmux set-option -pqu -t "$pane_id" @tma_next_question_turn \; \
+      set-option -pqu -t "$pane_id" @tma_next_question \; \
+      set-option -pqu -t "$pane_id" @tma_next_question_status
     if [ "$state" = backend-switch ]; then
       tmux set-option -pqu -t "$pane_id" @ai_agent_pend_next 2>/dev/null || true
       release_waiters idle
@@ -552,6 +557,11 @@ case "$state" in
     tmux set-option -pqu -t "$pane_id" @ai_agent_background 2>/dev/null || true
     tmux set-option -pqu -t "$pane_id" @ai_agent_done 2>/dev/null || true
     tmux set-option -pqu -t "$pane_id" @ai_agent_orchestrator_idle_notified_activity 2>/dev/null || true
+    if [ "$was_running" != "1" ] || [ -n "${AI_AGENT_PROMPT:-}" ]; then
+      tmux set-option -pqu -t "$pane_id" @tma_next_question_turn \; \
+        set-option -pqu -t "$pane_id" @tma_next_question \; \
+        set-option -pqu -t "$pane_id" @tma_next_question_status
+    fi
     # User preference: generate a pane attribute only once and keep it stable
     # across later prompts. Do not reset it on UserPromptSubmit.
     ensure_ai_agent_attribute
@@ -586,11 +596,26 @@ case "$state" in
     fi
     ;;
   idle)
+    was_busy="$(tmux display-message -p -t "$pane_id" \
+      '#{||:#{==:#{@ai_agent_running},1},#{==:#{@ai_agent_background},1}}')"
     tmux set-option -pq -t "$pane_id" @ai_agent_running 0
     if apply_pend_next; then
       : # now pending on the agent it dispatched to
     else
       tmux set-option -pqu -t "$pane_id" @ai_agent_background 2>/dev/null || true
+      if [ "$was_busy" = "1" ] && [ "$(tmux show-option -gqv @tma_next_question_enabled)" = "on" ]; then
+        # Native hooks and TUI repair can both report idle. Only the first
+        # report for this turn sets the working marker and launches a job.
+        next_question_turn="$$-$RANDOM"
+        printf -v next_question_worker '%q ' python3 "$SCRIPT_DIR/generate_tma_next_question.py" "$pane_id" "$next_question_turn"
+        printf -v next_question_action '%s ; %s ; %s ; run-shell -b %q' \
+          "set-option -pq -t $pane_id @tma_next_question_turn $next_question_turn" \
+          "set-option -pq -t $pane_id @tma_next_question_status working" \
+          "set-option -pq -t $pane_id @tma_next_question '{\"state\":\"working\"}'" "$next_question_worker"
+        tmux if-shell -F -t "$pane_id" \
+          '#{&&:#{==:#{@tma_next_question_enabled},on},#{&&:#{==:#{@ai_agent_running},0},#{==:#{@tma_next_question_turn},}}}' \
+          "$next_question_action"
+      fi
       if is_window_visible || is_muted; then
         tmux set-option -pq -t "$pane_id" @ai_agent_unread 0
         tmux set-option -pqu -t "$pane_id" @ai_agent_woke 2>/dev/null || true

@@ -48,18 +48,30 @@ tma_tmux_setting() {
   printf '%s\n' "$value"
 }
 
-tma_default_headless() (
+tma_run_headless() (
   set -e
-  local pane="$1" work output command
+  local operation="$1" pane="$2" work output command
+  shift 2
   work="$(mktemp -d)" || return
   trap 'rm -rf -- "$work"' EXIT
   # Codex opens -o with O_NOFOLLOW; resolve symlinked TMPDIR components such as ~/tmp.
   work="$(cd -- "$work" && pwd -P)" || return
   output="$work/answer"
-  command="$(tma_call "$TMA_BACKEND" headless_command "$pane" "$work" "$output")" || return
+  command="$(tma_call "$TMA_BACKEND" "$operation" "$pane" "$work" "$output" "$@")" || return
   env -u TMUX -u TMUX_PANE zsh -ic "$command" >/dev/null || return
   cat "$output"
 )
+
+tma_default_headless() { tma_run_headless headless_command "$@"; }
+tma_default_next_question() { tma_run_headless next_question_command "$@"; }
+# PANE SCHEMA_FILE. Read the prompt on stdin and return question JSON on stdout.
+tma_default_next_question_for_pane() {
+  local pane="$1" root process backend
+  root="$(tmux display-message -p -t "$pane" '#{pane_pid}')" || return
+  process="$(_find_ai_pid "$root")" || { echo "No supported TMA process in $pane" >&2; return 1; }
+  backend="${process##* }"
+  tma_call "${backend##*/}" next_question "$pane" "$2"
+}
 
 tma_default_tui_state() { :; }
 tma_default_foreground_busy() {

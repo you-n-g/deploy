@@ -460,6 +460,10 @@ _codex_auto_flag() {
 }
 
 _codex_exec_auto_flag() {
+    if [[ "${CODEXR_EXEC_SANDBOX:-}" == read-only ]]; then
+        echo "--sandbox read-only"
+        return
+    fi
     echo "--dangerously-bypass-approvals-and-sandbox"
 }
 

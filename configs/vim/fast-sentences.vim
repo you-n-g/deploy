@@ -148,6 +148,94 @@ function s:Add()
   echomsg '已存到 ' . slot
 endfunction
 
+function s:ReadNextQuestion()
+  let available = '#{&&:#{==:#{@tma_next_question_enabled},on},#{==:#{@ai_agent_running},0}}'
+  let raw = system('tmux display-message -p -t ' . shellescape($TMA_NEXT_QUESTION_PANE)
+        \ . ' ' . shellescape('#{?' . available . ',#{@tma_next_question},}') . ' 2>/dev/null')
+  return v:shell_error || trim(raw) == '' ? {} : json_decode(raw)
+endfunction
+
+function s:RenderNextQuestion(panel, result)
+  let questions = get(a:result, 'questions', [])
+  let state = get(a:result, 'state', '')
+  if state == 'working'
+    let lines = ['正在猜你的下一个问题…']
+  elseif state == 'unavailable'
+    let lines = ['当前 TMA 的后端尚未接入「下一个问题」']
+  elseif state == 'error'
+    let lines = ['无法猜测下一个问题 · ' . a:result.message]
+  elseif empty(questions)
+    let lines = [state == 'ready' ? '暂时猜不到你的下一个问题' : '候选问题已失效']
+  else
+    let lines = map(copy(questions), {i, text -> 'g' . (i + 1) . '  ' . text})
+  endif
+  call setbufvar(a:panel, '&modifiable', 1)
+  call setbufline(a:panel, 1, lines)
+  call setbufvar(a:panel, '&modified', 0)
+  call setbufvar(a:panel, '&modifiable', 0)
+endfunction
+
+function s:RefreshNextQuestion(panel, timer)
+  if !bufexists(a:panel)
+    call timer_stop(a:timer)
+    return
+  endif
+  let result = s:ReadNextQuestion()
+  if get(result, 'state', '') != 'working'
+    call s:RenderNextQuestion(a:panel, result)
+    call timer_stop(a:timer)
+  endif
+endfunction
+
+function s:InsertNextQuestion(n)
+  let text = get(get(s:ReadNextQuestion(), 'questions', []), a:n - 1, '')
+  if text == ''
+    echomsg '这条候选问题还不可用'
+    return
+  endif
+  let sep = s:SepLine()
+  if sep == 2 && getline(1) == ''
+    call setline(1, text)
+    call cursor(1, 1)
+  else
+    call append(sep - 1, ['', text])
+    call cursor(sep + 1, 1)
+  endif
+endfunction
+
+function s:CloseNextQuestion()
+  if win_id2win(b:fast_next_question_window)
+    call win_execute(b:fast_next_question_window, 'noautocmd close')
+  endif
+endfunction
+
+function s:InitNextQuestion(sid)
+  if $TMA_NEXT_QUESTION_PANE == '' || winheight(0) < 6
+    return
+  endif
+  let result = s:ReadNextQuestion()
+  if empty(result)
+    return
+  endif
+  let draft_window = win_getid()
+  execute 'aboveleft ' . min([6, winheight(0) / 2]) . 'new'
+  setlocal buftype=nofile bufhidden=wipe nobuflisted winfixheight
+  let &l:statusline = ' 下一个问题 | g1–g3 插入草稿 '
+  let panel = bufnr('%')
+  let panel_window = win_getid()
+  call s:RenderNextQuestion(panel, result)
+  call win_gotoid(draft_window)
+  let b:fast_next_question_window = panel_window
+  execute 'autocmd QuitPre <buffer> call <SNR>' . a:sid . '_CloseNextQuestion()'
+  for i in range(1, 3)
+    execute 'nnoremap <buffer> <silent> g' . i
+          \ . ' :call <SNR>' . a:sid . '_InsertNextQuestion(' . i . ')<CR>'
+  endfor
+  if result.state == 'working'
+    call timer_start(450, function('s:RefreshNextQuestion', [panel]), {'repeat': -1})
+  endif
+endfunction
+
 function s:Init()
   if argc() < 1 || &buftype != ''
     return
@@ -183,6 +271,7 @@ function s:Init()
   setlocal conceallevel=3 concealcursor=nvic
   set laststatus=2
   setlocal statusline=\ q\ 返回上文\ \|\ 0-9\ 发送\ \|\ ga\ 把当前行存入空位\ 
+  call s:InitNextQuestion(sid)
 endfunction
 
 augroup FastSentences

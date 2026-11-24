@@ -162,6 +162,26 @@ class FloatEditorTest(unittest.TestCase):
         self.assertNotIn("\u2500", self.file.read_text())
         self.assert_clean()
 
+    def test_predicted_questions_appear_while_editing_and_can_be_added_to_draft(self):
+        self.tmux("set-option", "-g", "@tma_next_question_enabled", "on")
+        self.tmux("set-option", "-p", "-t", self.pane, "@ai_agent_running", "0")
+        self.tmux("set-option", "-p", "-t", self.pane, "@tma_next_question",
+                  json.dumps({"state": "working"}))
+        self.sentences.write_text("0 saved sentence\n")
+        process, floating = self.start_vim("正在猜你的下一个问题")
+        self.assertIn("下一个问题 |", self.tmux("capture-pane", "-p", "-t", floating))
+        questions = ["How long is the lease?", "How do the two rollbacks compare?"]
+        self.tmux("set-option", "-p", "-t", self.pane, "@tma_next_question",
+                  json.dumps({"state": "ready", "questions": questions}))
+        self.wait_for(lambda: questions[1] in self.tmux("capture-pane", "-p", "-t", floating))
+        self.tmux("send-keys", "-t", floating, "g2")
+        self.assertEqual(self.file.read_text(), "draft prompt\n")
+        self.tmux("send-keys", "-t", floating, "q")
+        self.assertEqual(process.wait(timeout=5), 0, process.stderr.read().decode())
+        self.assertEqual(self.file.read_text(), "draft prompt\n\nHow do the two rollbacks compare?\n")
+        self.assertEqual(self.sentences.read_text(), "0 saved sentence\n")
+        self.assert_clean()
+
     def test_number_sends_that_sentence_and_leaves_other_slots(self):
         self.sentences.write_text("3 third sentence\n")
         process, floating = self.start_vim()

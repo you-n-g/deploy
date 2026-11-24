@@ -69,7 +69,7 @@ editor=(/usr/bin/vim -u "$repo_dir/configs/vim/fast.vimrc" -i NONE -n)
 # Pass the resolved path on the command line.
 if [[ -n "${TMUX:-}" && -n "${TMUX_PANE:-}" ]]; then
   exec "$repo_dir/configs/tmux/script/run_in_float.sh" "$TMUX_PANE" \
-    env "TMA_FAST_SENTENCES=$sentences" "${editor[@]}" "$@"
+    env "TMA_FAST_SENTENCES=$sentences" "TMA_NEXT_QUESTION_PANE=$TMUX_PANE" "${editor[@]}" "$@"
 fi
 export TMA_FAST_SENTENCES="$sentences"
 exec "${editor[@]}" "$@"

@@ -11,12 +11,22 @@ tma_codex_launch_command() {
 }
 tma_codex_headless_command() {
   local pane="$1" work="$2" output="$3" provider
+  shift 3
   provider="$(tma_tmux_setting "$pane" @codexr_provider CODEXR_PROVIDER)" || return
   [[ -z "$provider" ]] || printf 'export CODEXR_PROVIDER=%q; ' "$provider"
   local args=(--disable hooks exec --skip-git-repo-check -C "$work" -o "$output")
   [[ -z "${AI_ATTRIBUTE_REASONING_EFFORT:-}" ]] || args+=(-c "model_reasoning_effort=\"$AI_ATTRIBUTE_REASONING_EFFORT\"")
   [[ -z "${AI_ATTRIBUTE_VERBOSITY:-}" ]] || args+=(-c "model_verbosity=\"$AI_ATTRIBUTE_VERBOSITY\"")
-  tma_quote_command codexr "${args[@]}" -
+  tma_quote_command codexr "${args[@]}" "$@" -
+}
+# Print a command that reads the prompt from stdin and writes JSON to OUTPUT_FILE.
+tma_codex_next_question_command() {
+  printf 'export CODEXR_EXEC_SANDBOX=read-only; '
+  tma_codex_headless_command "$1" "$2" "$3" \
+    --ephemeral --disable shell_tool --disable plugins --disable remote_plugin \
+    --disable multi_agent --disable multi_agent_v2 --disable goals \
+    -c 'web_search="disabled"' -c 'mcp_servers={}' -c 'approval_policy="never"' \
+    -c 'model_reasoning_effort="low"' --output-schema "$4"
 }
 tma_codex_session_id() { _codex_session_id_for_pid "$1"; }
 tma_codex_history() {

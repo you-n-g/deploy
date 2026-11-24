@@ -7,6 +7,7 @@ from pathlib import Path
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -40,8 +41,11 @@ tma_example_headless_command() { printf 'cat > %q' "$3"; }
         def tmux(*args):
             return subprocess.check_output([tmux_bin, "-S", socket, *args], universal_newlines=True).strip()
         binary = self.root / "example"
-        binary.symlink_to("/bin/sleep")
-        tmux("-f", "/dev/null", "new-session", "-d", "-s", "test", str(binary) + " 600")
+        # Use a standalone executable. Multi-call sleep binaries dispatch by
+        # argv[0], so they reject a symlink with the mock backend's name.
+        shutil.copy2(sys.executable, binary)
+        tmux("-f", "/dev/null", "new-session", "-d", "-s", "test",
+             str(binary), "-c", "import time; time.sleep(600)")
         self.addCleanup(lambda: subprocess.run([tmux_bin, "-S", socket, "kill-server"], stderr=subprocess.DEVNULL))
         pane = tmux("display-message", "-p", "-t", "test:", "#{pane_id}")
         self.env.update(TMUX=socket + ",0,0", TMUX_PANE=pane,
@@ -129,6 +133,25 @@ tma_example_headless_command() { printf 'cat > %q' "$3"; }
         self.assertTrue(output[1].endswith(" example"), output)
         self.assertEqual(output[2].split("\t")[3], pane)
 
+    def test_next_question_uses_the_source_panes_optional_backend(self):
+        tmux, pane = self.start_tmux()
+        tmux("set-environment", "-g", "TMUX_AI_TOOL", "codex")
+        args = ["bash", str(WRAPPERS / "dispatch.sh"), "default", "next_question_for_pane", pane, "/schema"]
+        result = subprocess.run(args, env=self.env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 69, result.stderr)
+        self.assertIn("backend example does not support next_question_command", result.stderr)
+
+        zsh = self.root / "zsh"
+        zsh.write_text('#!/bin/sh\nshift\nexec /bin/bash -c "$1"\n')
+        zsh.chmod(0o755)
+        self.env["PATH"] = str(self.root) + os.pathsep + self.env["PATH"]
+        with (self.wrappers / "example/backend.sh").open("a") as backend:
+            backend.write("tma_example_next_question_command() { printf 'cat > %q' \"$3\"; }\n")
+        prompt = '{"questions":["Continue this example task"]}'
+        result = subprocess.run(args, env=self.env, input=prompt, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, prompt)
+
     def test_new_backend_launches_and_floats_without_restarting(self):
         tmux, pane = self.start_tmux()
         tmux("set-environment", "-g", "TMUX_AI_TOOL", "")
@@ -140,7 +163,7 @@ tma_example_headless_command() { printf 'cat > %q' "$3"; }
         self.assertEqual(self.call("default", "global_window_command").stdout.strip(), "pi")
         tmux("set-environment", "-g", "TMUX_AI_TOOL", "example")
         (self.wrappers / "example/backend.sh").write_text(
-            'tma_example_launch_command() { tma_default_launch_command "$1" "$2" 600; }\n')
+            'tma_example_launch_command() { tma_default_launch_command "$1" "$2" -c "import time; time.sleep(600)"; }\n')
         # Execute the generated command without loading the user's zsh rc.
         zsh = self.root / "zsh"
         zsh.write_text('#!/bin/sh\nshift\nexec /bin/bash -c "$1"\n')

@@ -15,6 +15,8 @@ TMUX_DIR = Path(__file__).resolve().parents[1]
 PRINT_STATUS = str(TMUX_DIR / "script/print_ai_status.sh")
 PRINT_SUMMARY = str(TMUX_DIR / "script/print_ai_window_summary.sh")
 PRINT_MOON = str(TMUX_DIR / "auto-switch/print-activity-moon.py")
+PRINT_WAITING = str(TMUX_DIR / "auto-switch/print-waiting-hint.sh")
+REFRESH_RIGHT = str(TMUX_DIR / "script/refresh_status_right.sh")
 
 
 class AiStatusCountTest(unittest.TestCase):
@@ -102,6 +104,39 @@ class AiStatusCountTest(unittest.TestCase):
         self.assertIn(f"range=user|aip_{panes[1][1:]}", clipped)
         self.assertEqual(re.sub(r"#\[[^\]]+\]", "", summary(15)), "1北2北3北4北5北")
         self.assertEqual(re.sub(r"#\[[^\]]+\]", "", summary(12, panes[1])), "2北3北4北5北")
+
+    def test_next_question_badge_and_auto_switch_hint(self):
+        current = self.tmux("display-message", "-p", "-t", "work:0", "#{pane_id}")
+        next_pane = self.make_unread_window("next")
+        self.tmux("set-option", "-p", "-t", current, "@ai_agent_running", "0")
+        self.tmux("set-option", "-g", "@auto_switch_ranked_panes", f"{current} {next_pane}")
+        self.tmux("set-option", "-g", "@tma_next_question_enabled", "on")
+        subprocess.check_call(["bash", REFRESH_RIGHT], env=self.env)
+
+        def badge():
+            return self.tmux("display-message", "-p", "-t", current, "#{E:status-left}")
+
+        def waiting():
+            return subprocess.check_output(["bash", PRINT_WAITING, current], env=self.env, text=True)
+
+        for state, marker, colour in (
+            ("empty", "#[fg=colour110]?", "colour201"),
+            ("working", "#[fg=colour220]…", "colour220"),
+            ("ready", "#[fg=colour82]?", "colour82"),
+            ("error", "#[fg=colour203]!", "colour201"),
+        ):
+            with self.subTest(state=state):
+                for pane in (current, next_pane):
+                    self.tmux("set-option", "-p", "-t", pane, "@tma_next_question_status", state)
+                self.assertIn(marker, badge())
+                self.assertEqual(waiting(), f" #[fg={colour}]◉")
+
+        self.tmux("set-option", "-g", "@tma_next_question_enabled", "off")
+        self.assertNotIn("#[fg=colour203]!", badge())
+        self.assertEqual(waiting(), " #[fg=colour201]◉")
+        self.tmux("set-option", "-g", "@tma_next_question_enabled", "on")
+        self.tmux("set-option", "-pu", "-t", current, "@ai_agent_running")
+        self.assertNotIn("#[fg=colour203]!", badge())
 
     def test_moon_counts_only_available_ranked_agents(self):
         agent = Path(self.temp.name) / "codex"

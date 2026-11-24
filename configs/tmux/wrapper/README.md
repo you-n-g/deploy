@@ -43,6 +43,9 @@ stdout 只放结果，诊断写 stderr。`*_command` 返回命令文本，不执
 | `launch_command` | `MODEL EFFORT [ARGS...]` → 交互启动命令；空字符串表示未指定；模型在 zsh 加载 rc 后设置 |
 | `headless` | `PANE`，stdin 为 prompt → stdout 为答案；共享实现负责临时目录、清理和退出码 |
 | `headless_command` | `PANE WORKDIR OUTPUT_FILE` → 读取 stdin、将答案写入文件的命令 |
+| `default next_question_for_pane` | `PANE SCHEMA_FILE`，stdin 为 prompt → 从 pane 的进程树选择后端，转交 `next_question`，在 stdout 返回其结果 |
+| `next_question` | `PANE SCHEMA_FILE`，stdin 为 prompt → stdout 为候选问题 JSON；共享 headless 执行器调用后端的 `next_question_command` |
+| `next_question_command` | `PANE WORKDIR OUTPUT_FILE SCHEMA_FILE` → stdout 为带引号的命令文本。执行命令时从 stdin 读取 prompt，用禁用工具的临时会话生成候选问题，再将 JSON 写到 `OUTPUT_FILE` |
 | `session_id` | `PID PANE` → 当前会话 ID；找不到返回非零 |
 | `resume_command` | `SESSION_ID` → 恢复会话命令 |
 | `fork_command` | `PID PANE PANE_ROOT_PID` → fork 命令；Codex 在这里保留远程连接参数 |
@@ -55,6 +58,7 @@ stdout 只放结果，诊断写 stderr。`*_command` 返回命令文本，不执
 | `skills_dir` | 无 → skills 链接路径，默认 `~/.<backend>/skills` |
 
 `session_id`、`fork_command`、`last_message`、`history` 等没有通用实现，未实现时明确报不支持。
+Codex 和 Pi 已接入「下一个问题」，新增后端可以实现 `next_question_command`。Codex 从 `SCHEMA_FILE` 读取输出格式，Pi 从 prompt 读取 JSON 格式要求。生成器统一校验收到的 JSON。
 Codex 的 `last_message` 从当前会话日志的 `task_complete.last_agent_message` 读取最近完整回答，
 不会发送 Ctrl+O 或等待终端剪贴板确认；新回合的中途说明不会覆盖上一条完整回答。
 Gemini 支持启动、headless、hooks、TUI 状态检测、会话 ID 和历史导出；尚未实现 fork 或最近回答提取。

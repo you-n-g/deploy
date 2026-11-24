@@ -46,6 +46,7 @@ class Switch:
     label: str
     option: str  # tmux global option: "on" / "off" (or "1" / "0"), unset = default
     default: bool
+    store_default: bool = False  # write the default explicitly for options read literally
 
 
 @dataclass(frozen=True)
@@ -148,6 +149,18 @@ SETTINGS = (
             "Prompts page). The pace follows the usual hour-of-day profile; refreshed every 30 seconds."
         ),
     ),
+    Switches(
+        tab="next-question",
+        title="Next question",
+        switches=(
+            Switch("next-question", "Guess my next question for Ctrl+G",
+                   "@tma_next_question_enabled", True, store_default=True),
+        ),
+        help=(
+            "Guess what you are likely to ask when a supported TMA finishes its turn. "
+            "Press Space to toggle question prediction and its status badges."
+        ),
+    ),
 )
 
 
@@ -212,7 +225,7 @@ def is_on(switch: Switch) -> bool:
 
 
 def set_switch(switch: Switch, on: bool) -> None:
-    if on == switch.default:
+    if on == switch.default and not switch.store_default:
         tmux("set-option", "-gu", switch.option)
     else:
         tmux("set-option", "-g", switch.option, "on" if on else "off")

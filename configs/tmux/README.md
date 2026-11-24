@@ -83,6 +83,12 @@ python3 -m unittest discover -s configs/tmux/tests -v
 
 通过 `codexr` / `clauder` 启动的 TMA 及 Pi、DSH 中，`Ctrl+G` 在窗口底部、水平居中的小浮窗里用 Vim 编辑输入，最大 100 列 × 20 行。缓冲区上下两段，中间一条横线：上面是这次要返回的文字（打开时就是输入框里的内容），下面是编号 0–9 的常用句。普通模式按数字立刻用那一句作为结果并退出，空号不退出；没有按数字时，`q` 或 `:wq` 返回横线以上的内容。`ga` 把光标所在行存进第一个空号，马上写到 `~/farside/vim-fast-sentences`（farside 仓库存在时；`~/.local/share/tma/vim-fast-sentences` 是指向它的符号链接。仓库不在时直接写后者。可用 `TMA_FAST_SENTENCES` 换路径）；改了编号行再退出也会写回。`:q!` 放弃未保存的修改，也不改常用句文件。编辑期间调用方会等待，关闭浮窗也会结束等待。当前会话下次按 `Ctrl+G`（Pi 已运行会话执行一次 `/reload`，DSH 已运行会话重开一次 `dsh-tui --continue`）即使用新入口。
 
+**下一个问题（Next question）** 根据你已经问过的问题和 TMA 的最新回答，猜测你下一句会问什么。TMA 空闲后由当前后端按可能性生成最多三条候选问题，Codex 和 Pi 已接入。按 `Ctrl+G` 查看候选，生成中打开也会自动更新。草稿区普通模式下按 `g1`、`g2` 或 `g3` 插入对应问题，用 `q` 返回输入框后再发送。新回合开始时清除上一轮候选。
+
+`prefix + Ctrl+S` 打开 TMA 设置。按 `6` 进入 **Next question** 页，再按空格切换。命令行对应 `conf-tma --set next-question on` 或 `conf-tma --set next-question off`。`prefix + Alt+S` 保存 tmux 会话。
+
+左下角当前 TMA 旁的灰蓝 `?` 表示「下一个问题」已启用，黄色 `…` 表示正在猜测，绿色 `?` 表示可以打开 `Ctrl+G` 查看，红色 `!` 表示生成失败。关闭功能时隐藏标记。
+
 tmux 3.7b 有个 bug：在 zoom 状态的 window 里用 `new-pane` 建的 floating pane，之后无论是进程退出、`kill-pane`，还是取消 zoom 后再关闭，server 都会在 `layout_destroy_cell` 里段错误退出，所有 session 一起没了。先建浮窗再 zoom 不会触发。
 
 所有浮窗都经 `script/new_float_pane.sh` 创建，它是唯一调用 `tmux new-pane` 的地方（`tests/test_float_panes.py` 会拒绝别处的直接调用）：默认先取消 zoom 再建；后台弹出的不打断 zoom：`--skip-if-zoomed` 时不建、退出码 3（auto-switch 切换预览）；`--zoomed-message TEXT` 同样不建，但先在状态栏显示 TEXT 5 秒（完成 toast）。tmux 修复前不要绕过它。
@@ -111,7 +117,7 @@ pane 的状态存在 pane option 里（`@ai_agent_running` / `_background` / `_p
 | `prefix + g` / `C-g` 选择器 | `ai/pane_list.awk`（`ai/lib.sh` 批量读取状态） | 符号、`[unread]` 这类标签、排序键；图例在 `ai/get_ai_pane.sh` 的 header；光标起点在 `_fzf_start_pos` 按标签找 |
 | `prefix + C-a` 序列编辑器 | `auto-switch/sequence_edit.py` 的 `state_label`（状态写成单词）、`auto-switch/sequence.sh` 的 vim 高亮（`AutoSwitchState*`）和 `format_sequence.py` 的 `state_symbol`（加载 / 显示序列时消息里的符号） | |
 | 终端标题 | `script/print_terminal_title.sh` | |
-| 下一个 auto-switch 目标提示 | `auto-switch/print-waiting-hint.sh` | |
+| 下一个 auto-switch 目标提示 | `auto-switch/print-waiting-hint.sh` | 符号表示目标的 pane 状态。黄色表示目标正在猜测下一个问题，绿色表示有候选可以查看，其他情况为紫色 |
 | auto-switch 跳过谁 | `auto-switch/switch-next.sh`、`auto-switch/refresh-next-pane.sh` | 只看 running / background / pending / done |
 
 状态不是互斥的：unread 和 background 正交，后台还在跑、但这一轮在用户不在看时结束的 pane 两个都是，画成 ◓（带 unread 的 ◒），auto-switch 也会落到它上面；只有 background、没有 unread 的 pane 仍然被跳过。

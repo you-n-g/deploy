@@ -121,6 +121,28 @@ esac
         self.track()
         self.assertEqual(self.state(), "0||1")
 
+    def test_next_question_waits_for_idle_and_is_cleared_by_the_next_turn(self):
+        self.tmux("set-option", "-g", "@tma_next_question_enabled", "on")
+        self.track()
+        self.assertEqual(self.tmux("show-option", "-pqv", "-t", self.pane, "@tma_next_question_turn"), "")
+
+        self.env["TEST_WATCH_PANE"] = "%999999"
+        self.track()
+        turn = self.tmux("show-option", "-pqv", "-t", self.pane, "@tma_next_question_turn")
+        self.assertTrue(turn)
+        self.assertIn(self.tmux("show-option", "-pqv", "-t", self.pane, "@tma_next_question_status"),
+                      ("working", "error"))
+        self.track()
+        self.assertEqual(self.tmux("show-option", "-pqv", "-t", self.pane, "@tma_next_question_turn"), turn)
+
+        self.track("running")
+        for key in ("@tma_next_question_turn", "@tma_next_question", "@tma_next_question_status"):
+            self.assertEqual(self.tmux("show-option", "-pqv", "-t", self.pane, key), "")
+
+        self.tmux("set-option", "-g", "@tma_next_question_enabled", "off")
+        self.track()
+        self.assertEqual(self.tmux("show-option", "-pqv", "-t", self.pane, "@tma_next_question_turn"), "")
+
 
 if __name__ == "__main__":
     unittest.main()

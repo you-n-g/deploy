@@ -114,13 +114,16 @@ global_status="#[fg=cyan]#(${SCRIPT_DIR}/print_ai_status.sh)#[default]"
 lm_segment="#{?@lm_progress, #(${SCRIPT_DIR}/print_lm_progress.sh),}"
 
 # The next eligible pane and navigation positions are relative to this view.
-waiting_hint="#[fg=colour201]#(${SCRIPT_DIR}/../auto-switch/print-waiting-hint.sh #{q:pane_id})#[default]"
+waiting_hint="#(${SCRIPT_DIR}/../auto-switch/print-waiting-hint.sh #{q:pane_id})#[default]"
 history_segment='#{?#{E:@jump-history-status}, #[norange]#{E:@jump-history-waiting}#{E:@jump-history-status}#[nobold]#[default],}'
 moon="#{?@auto_switch_mode_token, #[fg=green]#(${SCRIPT_DIR}/../auto-switch/print-activity-moon.py)#[default],}"
 
 # The hint finishes the navigation group with the rank, then prints the pane's
 # task label and pending reason.
-pane_status="#[fg=colour203]#(${SCRIPT_DIR}/print_current_window_hint.sh #{q:pane_id})#{?@ai_agent_muted, 🔇,}#[default]"
+next_question_on='#[fg=colour110]?'
+next_question_idle="#{?#{==:#{@tma_next_question_status},working},#[fg=colour220]…,#{?#{==:#{@tma_next_question_status},ready},#[fg=colour82]?,#{?#{==:#{@tma_next_question_status},error},#[fg=colour203]!,${next_question_on}}}}"
+next_question_badge="#{?#{&&:#{==:#{@tma_next_question_enabled},on},#{!=:#{@ai_agent_running},}}, #{?#{==:#{@ai_agent_running},0},${next_question_idle},${next_question_on}},}"
+pane_status="#[fg=colour203]#(${SCRIPT_DIR}/print_current_window_hint.sh #{q:pane_id})#{?@ai_agent_muted, 🔇,}${next_question_badge}#[default]"
 bond_button='#{?@bond_pane,#[range=user|menu_B]#[bg=colour103]#[fg=colour233]⇔#[norange default],}'
 tmux set-option -g status-left "${global_status}${lm_segment}${waiting_hint}${history_segment}${moon}${pane_status}${bond_button} ${session_segment}"
 
