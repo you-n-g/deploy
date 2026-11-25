@@ -89,8 +89,11 @@ def main(client, page=0):
             command = shlex.join([str(Path(__file__).resolve()), client, str(target)])
             visible.append((label, key, f"run-shell {shlex.quote(command)}"))
     title = f"#[align=centre] 快捷键 {page + 1}/{last_page + 1} "
-    subprocess.run(["tmux", "display-menu", "-M", "-c", client, "-T", title,
-                    "-x", "C", "-y", "C", "--", *(arg for row in visible for arg in row)], check=True)
+    menu = ["display-menu", "-M", "-c", client, "-T", title,
+            "-x", "C", "-y", "C", "--", *(arg for row in visible for arg in row)]
+    # A page of complete bindings can exceed tmux's command argument limit.
+    subprocess.run(["tmux", "source-file", "-"],
+                   input=shlex.join(menu) + "\n", text=True, check=True)
 
 
 if __name__ == "__main__":
