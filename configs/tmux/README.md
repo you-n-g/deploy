@@ -85,7 +85,7 @@ python3 -m unittest discover -s configs/tmux/tests -v
 
 普通模式按 `gs` 把整条草稿移到本机的**暂存消息**，然后清空草稿区。有暂存内容时，列表显示在右侧。按 `gS` 进入列表，`Enter` 把选中的消息复制回草稿，`dd` 删除暂存条目，`q` 关闭列表并将光标移回草稿。队列存于 `~/.local/state/tma/vim-fast-queue/`，也可由 `XDG_STATE_HOME` 指定状态目录。
 
-**下一个问题（Next question）** 根据你已经问过的问题和 TMA 的最新回答，猜测你下一句会问什么。TMA 空闲后由当前后端按可能性生成最多三条候选问题，Codex 和 Pi 已接入。按 `Ctrl+G` 查看候选，生成中打开也会自动更新。草稿区普通模式下按 `g1`、`g2` 或 `g3` 插入对应问题，用 `q` 返回输入框后再发送。新回合开始时清除上一轮候选。
+**下一个问题（Next question）** 根据你已经问过的问题和 TMA 的最新回答，猜测你下一句会问什么。TMA 空闲后由当前后端按可能性生成最多三条候选问题，Codex 和 Pi 已接入。按 `Ctrl+G` 查看候选，生成中打开也会自动更新。在草稿区或候选区的普通模式下，按 `g1`、`g2` 或 `g3` 将对应问题逐行追加到草稿末尾。比如先按 `g2`，再按 `g1`，草稿会按这个顺序保留两条问题。用 `q` 返回输入框后再发送。新回合开始时清除上一轮候选。
 
 `prefix + Ctrl+S` 打开 TMA 设置。按 `6` 进入 **Next question** 页，再按空格切换。命令行对应 `conf-tma --set next-question on` 或 `conf-tma --set next-question off`。`prefix + Alt+S` 保存 tmux 会话。
 

@@ -226,7 +226,7 @@ function s:RecallQueued()
   if path != ''
     let draft = readfile(path)
     call win_gotoid(b:fast_queue_draft)
-    call s:InsertDraft(draft)
+    call s:InsertDraft(draft, [''])
   endif
 endfunction
 
@@ -280,24 +280,25 @@ function s:RefreshNextQuestion(panel, timer)
   endif
 endfunction
 
-function s:InsertNextQuestion(n)
+function s:InsertNextQuestion(n, draft_window)
   let text = get(get(s:ReadNextQuestion(), 'questions', []), a:n - 1, '')
   if text == ''
     echomsg '这条候选问题还不可用'
     return
   endif
-  call s:InsertDraft([text])
+  call win_gotoid(a:draft_window)
+  call s:InsertDraft([text], [])
 endfunction
 
-function s:InsertDraft(lines)
+function s:InsertDraft(lines, separator)
   let sep = s:SepLine()
   if sep == 2 && getline(1) == ''
     call setline(1, a:lines[0])
     call append(1, a:lines[1:])
     call cursor(1, 1)
   else
-    call append(sep - 1, [''] + a:lines)
-    call cursor(sep + 1, 1)
+    call append(sep - 1, a:separator + a:lines)
+    call cursor(sep + len(a:separator), 1)
   endif
 endfunction
 
@@ -320,16 +321,18 @@ function s:InitNextQuestion(sid)
   let draft_window = win_getid()
   execute 'aboveleft ' . min([6, winheight(0) / 2]) . 'new'
   setlocal buftype=nofile bufhidden=wipe nobuflisted winfixheight
-  let &l:statusline = ' 下一个问题 | g1–g3 插入草稿 '
+  let &l:statusline = ' 下一个问题 | g1–g3 追加到草稿 '
   let panel = bufnr('%')
   let panel_window = win_getid()
   call s:RenderNextQuestion(panel, result)
+  for i in range(1, 3)
+    let mapping = 'nnoremap <buffer> <silent> g' . i
+          \ . ' :call <SNR>' . a:sid . '_InsertNextQuestion(' . i . ', ' . draft_window . ')<CR>'
+    execute mapping
+    call win_execute(draft_window, mapping)
+  endfor
   call win_gotoid(draft_window)
   let b:fast_next_question_window = panel_window
-  for i in range(1, 3)
-    execute 'nnoremap <buffer> <silent> g' . i
-          \ . ' :call <SNR>' . a:sid . '_InsertNextQuestion(' . i . ')<CR>'
-  endfor
   if result.state == 'working'
     call timer_start(450, function('s:RefreshNextQuestion', [panel]), {'repeat': -1})
   endif

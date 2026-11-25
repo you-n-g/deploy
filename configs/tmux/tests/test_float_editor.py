@@ -214,10 +214,12 @@ class FloatEditorTest(unittest.TestCase):
                   json.dumps({"state": "ready", "questions": questions}))
         self.wait_for(lambda: questions[1] in self.tmux("capture-pane", "-p", "-t", floating))
         self.tmux("send-keys", "-t", floating, "gS", "q", "g2")
+        self.wait_for(lambda: self.tmux("capture-pane", "-p", "-t", floating).count(questions[1]) == 2)
         self.assertEqual(self.file.read_text(), "draft prompt\n")
+        self.tmux("send-keys", "-t", floating, "C-w", "k", "g1")
         self.tmux("send-keys", "-t", floating, "C-w", "k", "C-g")
         self.assertEqual(process.wait(timeout=5), 0, process.stderr.read().decode())
-        self.assertEqual(self.file.read_text(), "draft prompt\n\nHow do the two rollbacks compare?\n")
+        self.assertEqual(self.file.read_text(), "\n".join(["draft prompt", questions[1], questions[0], ""]))
         self.assertEqual(self.sentences.read_text(), "0 saved sentence\n")
         self.assert_clean()
 
