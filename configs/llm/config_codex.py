@@ -91,6 +91,9 @@ def ensure_tui_config(doc):
         doc["tui"] = tomlkit.table()
     doc["tui"]["status_line"] = DEFAULT_STATUS_LINE
     doc["tui"]["status_line_use_colors"] = True
+    if "notice" not in doc:
+        doc["notice"] = tomlkit.table()
+    doc["notice"].setdefault("hide_rate_limit_model_nudge", True)
 
 
 def ensure_hooks_feature(doc):
