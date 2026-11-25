@@ -216,10 +216,13 @@ tma_example_headless_command() { printf 'cat > %q' "$3"; }
         for prompt, expected in (
             ("Start the next implementation step.", "1"),
             ("⟦TMA⟧ worker.0 → main.0\nFinished the analysis.", "1"),
+            ("/goal Finish the analysis.\n\n⟦TMA⟧ worker.0 → main.0", "1"),
             ("请关注这个 TMA：它已经停下来。", "1"),
             ("<task-notification>Job finished</task-notification>", "1"),
+            ("[Quoted message from Alice]:\nPreviously discussed.\n\n\n继续吧！", "1"),
+            ("Go on!", "1"),
             ("   ", "1"),
-            ("Please check the next test.", "2"),
+            ("继续检查下一个测试。", "2"),
         ):
             with self.subTest(prompt=prompt):
                 subprocess.run(
@@ -227,6 +230,10 @@ tma_example_headless_command() { printf 'cat > %q' "$3"; }
                     input=json.dumps({"prompt": prompt}), text=True, env=self.env, check=True,
                 )
                 self.assertEqual(tmux("show-options", "-gqv", "@ai_agent_user_prompt_count"), expected)
+
+        rows = [json.loads(line) for line in (self.root / "prompts.jsonl").read_text().splitlines()]
+        routes = [(row["from"], row["to"]) for row in rows if row["sender"] == "tma"]
+        self.assertEqual(routes, [("worker.0", "main.0")] * 2)
 
     def test_legacy_hook_paths_still_serve_sessions_with_cached_commands(self):
         tmux, pane = self.start_tmux()

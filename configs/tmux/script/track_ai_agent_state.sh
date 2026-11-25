@@ -179,14 +179,6 @@ log_ai_agent_state() {
     "$running" "$background" "$unread" "$pending" "$notified_activity" >> "$log_file"
 }
 
-trim_spaces() {
-  local text="$1"
-
-  text="${text#"${text%%[![:space:]]*}"}"
-  text="${text%"${text##*[![:space:]]}"}"
-  printf '%s' "$text"
-}
-
 # Records the prompt that started this turn, tagged with who sent it.
 #
 # tmux scrollback rolls off, so this file is the only durable record of what a
@@ -197,48 +189,12 @@ trim_spaces() {
 # Rows are appended as JSON lines under a lock: a prompt is easily longer than
 # the size a write stays atomic at, and several panes can be submitted at once.
 #
-# A TMA message carries a "⟦TMA⟧ sender → recipient" line. It is normally the
-# first line, but a message whose body is a slash command puts it last, because
-# a leading signature would keep the TUI from recognising the command. Both
-# ends are checked; a prompt with neither is the user typing.
 log_ai_agent_prompt() {
-  local log_file log_dir ts session_name window_name target cwd
-  local first_line last_line signature rest sender from to row genuine
+  local log_file log_dir ts session_name window_name target cwd metadata row
 
   [ -n "${AI_AGENT_PROMPT:-}" ] || return 0
 
-  sender="user"
-  # The backend hook identifies prompts queued by the agent's own scheduler.
-  [ -z "${AI_AGENT_SCHEDULED:-}" ] || sender="schedule"
-  from=""
-  to=""
-  first_line="${AI_AGENT_PROMPT%%$'\n'*}"
-  last_line="${AI_AGENT_PROMPT##*$'\n'}"
-  for signature in "$first_line" "$last_line"; do
-    case "$signature" in
-      '⟦TMA⟧'*)
-        sender="tma"
-        rest="${signature#⟦TMA⟧}"
-        # An arrow is what makes the line a routable signature. Without one the
-        # row still says tma, but there is nothing to split into from/to.
-        case "$rest" in
-          *→*)
-            from="$(trim_spaces "${rest%%→*}")"
-            to="$(trim_spaces "${rest#*→}")"
-            ;;
-        esac
-        break
-        ;;
-    esac
-  done
-
-  if [ "$sender" = "user" ]; then
-    genuine="$(printf '%s' "$AI_AGENT_PROMPT" | python3 "$SCRIPT_DIR/prompt_text.py")"
-    if [ "$genuine" = 1 ]; then
-      tmux set-option -gFq @ai_agent_user_prompt_count \
-        '#{e|+:#{?@ai_agent_user_prompt_count,#{@ai_agent_user_prompt_count},0},1}'
-    fi
-  fi
+  metadata="$(printf '%s' "$AI_AGENT_PROMPT" | python3 "$SCRIPT_DIR/prompt_text.py" --metadata)"
 
   log_file="${AI_AGENT_PROMPT_LOG:-$HOME/.cache/tmux-ai-prompts.jsonl}"
   log_dir="$(dirname "$log_file")"
@@ -259,18 +215,19 @@ log_ai_agent_prompt() {
     --arg cwd "$cwd" \
     --arg ai_session_id "${AI_AGENT_SESSION_ID:-}" \
     --arg source "$state_source" \
-    --arg sender "$sender" \
-    --arg from "$from" \
-    --arg to "$to" \
+    --argjson metadata "$metadata" \
     --arg prompt "$AI_AGENT_PROMPT" \
     '{time: $time, pane: $pane, target: $target, window_id: $window_id, session: $session, window: $window, cwd: $cwd}
       + (if $ai_session_id == "" then {} else {ai_session_id: $ai_session_id} end)
-      + {source: $source, sender: $sender}
-      + (if $from == "" then {} else {from: $from} end)
-      + (if $to == "" then {} else {to: $to} end)
+      + {source: $source} + ($metadata | del(.counted))
       + {prompt: $prompt}')"
 
   { flock 9; printf '%s\n' "$row" >&9; } 9>>"$log_file"
+
+  if jq -e '.counted' >/dev/null <<<"$metadata"; then
+    tmux set-option -gFq @ai_agent_user_prompt_count \
+      '#{e|+:#{?@ai_agent_user_prompt_count,#{@ai_agent_user_prompt_count},0},1}'
+  fi
 }
 
 ensure_ai_agent_attribute() {
