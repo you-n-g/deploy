@@ -5,6 +5,7 @@
 " Normal-mode 0-9 sends that sentence and quits. ga stores the current line
 " (above the rule) in the first empty slot. Editing a numbered line and
 " quitting writes the list back. The prompt file never receives the list.
+" gs moves the draft into the local queue; gS opens the queue for recall.
 let s:sentinel = '«fast-sentences»'
 
 function s:Path()
@@ -148,6 +149,98 @@ function s:Add()
   echomsg '已存到 ' . slot
 endfunction
 
+function s:QueueFiles()
+  let dir = $TMA_FAST_QUEUE
+  if !isdirectory(dir)
+    return []
+  endif
+  return map(sort(readdir(dir, {name -> name =~# '\.msg$'})), {_, name -> dir . '/' . name})
+endfunction
+
+function s:RenderQueue()
+  let b:fast_queue_files = filter(s:QueueFiles(), {_, path -> filereadable(path)})
+  let previews = []
+  for path in b:fast_queue_files
+    let preview = trim(join(readfile(path, '', 2), ' '))
+    call add(previews, (len(previews) + 1) . '  ' . preview)
+  endfor
+  let row = line('.')
+  setlocal modifiable
+  silent %delete _
+  call setline(1, empty(previews) ? ['还没有暂存消息'] : previews)
+  setlocal nomodified nomodifiable
+  call cursor(row, 1)
+endfunction
+
+function s:OpenQueue(focus)
+  let draft_window = win_getid()
+  let draft_buffer = bufnr('%')
+  let queue_window = get(b:, 'fast_queue_window', 0)
+  if !win_gotoid(queue_window)
+    execute 'botright vertical ' . max([12, winwidth(0) / 3]) . 'new'
+    setlocal buftype=nofile bufhidden=wipe nobuflisted nomodeline nowrap winfixwidth
+    let &l:statusline = ' 暂存消息 · q 返回 · ↵ 取回 · dd 删除 '
+    let b:fast_queue_draft = draft_window
+    call setbufvar(draft_buffer, 'fast_queue_window', win_getid())
+    nnoremap <buffer> <silent> <CR> :call <SID>RecallQueued()<CR>
+    nnoremap <buffer> <silent> dd :call <SID>DeleteQueued()<CR>
+    nnoremap <buffer> <silent> q :call <SID>CloseQueue()<CR>
+  endif
+  call s:RenderQueue()
+  if !a:focus
+    call win_gotoid(draft_window)
+  endif
+endfunction
+
+function s:CloseQueue()
+  let draft_window = b:fast_queue_draft
+  close
+  call win_gotoid(draft_window)
+endfunction
+
+function s:StageDraft()
+  let sep = s:SepLine()
+  let draft = getline(1, sep - 1)
+  if empty(trim(join(draft, "\n")))
+    echomsg '草稿是空的'
+    return
+  endif
+  let dir = $TMA_FAST_QUEUE
+  call mkdir(dir, 'p', 0700)
+  let name = printf('%010d-%020.6f-%d.msg', localtime(), reltimefloat(reltime()), getpid())
+  let path = dir . '/' . name
+  if writefile(draft, path . '.tmp') != 0 || rename(path . '.tmp', path) != 0
+    throw 'vim-fast: cannot stage a message in ' . dir
+  endif
+  call setline(1, '')
+  if sep > 2
+    call deletebufline(bufnr('%'), 2, sep - 1)
+  endif
+  call cursor(1, 1)
+  call s:OpenQueue(0)
+  echomsg '已暂存草稿'
+endfunction
+
+function s:RecallQueued()
+  let path = get(b:fast_queue_files, line('.') - 1, '')
+  if path != ''
+    let draft = readfile(path)
+    call win_gotoid(b:fast_queue_draft)
+    call s:InsertDraft(draft)
+  endif
+endfunction
+
+function s:DeleteQueued()
+  let path = get(b:fast_queue_files, line('.') - 1, '')
+  if path == ''
+    return
+  endif
+  if delete(path) != 0
+    throw 'vim-fast: cannot delete ' . path
+  endif
+  call s:RenderQueue()
+endfunction
+
 function s:ReadNextQuestion()
   let available = '#{&&:#{==:#{@tma_next_question_enabled},on},#{==:#{@ai_agent_running},0}}'
   let raw = system('tmux display-message -p -t ' . shellescape($TMA_NEXT_QUESTION_PANE)
@@ -193,20 +286,27 @@ function s:InsertNextQuestion(n)
     echomsg '这条候选问题还不可用'
     return
   endif
+  call s:InsertDraft([text])
+endfunction
+
+function s:InsertDraft(lines)
   let sep = s:SepLine()
   if sep == 2 && getline(1) == ''
-    call setline(1, text)
+    call setline(1, a:lines[0])
+    call append(1, a:lines[1:])
     call cursor(1, 1)
   else
-    call append(sep - 1, ['', text])
+    call append(sep - 1, [''] + a:lines)
     call cursor(sep + 1, 1)
   endif
 endfunction
 
-function s:CloseNextQuestion()
-  if win_id2win(b:fast_next_question_window)
-    call win_execute(b:fast_next_question_window, 'noautocmd close')
-  endif
+function s:ClosePanels()
+  for window in [get(b:, 'fast_next_question_window', 0), get(b:, 'fast_queue_window', 0)]
+    if win_id2win(window)
+      call win_execute(window, 'noautocmd close')
+    endif
+  endfor
 endfunction
 
 function s:InitNextQuestion(sid)
@@ -226,7 +326,6 @@ function s:InitNextQuestion(sid)
   call s:RenderNextQuestion(panel, result)
   call win_gotoid(draft_window)
   let b:fast_next_question_window = panel_window
-  execute 'autocmd QuitPre <buffer> call <SNR>' . a:sid . '_CloseNextQuestion()'
   for i in range(1, 3)
     execute 'nnoremap <buffer> <silent> g' . i
           \ . ' :call <SNR>' . a:sid . '_InsertNextQuestion(' . i . ')<CR>'
@@ -241,6 +340,9 @@ function s:Init()
     return
   endif
   let slots = s:ReadDisk()
+  if !empty(s:QueueFiles())
+    call s:OpenQueue(0)
+  endif
   let width = winwidth(0) - 1 - strlen(s:sentinel)
   if width < 12
     let width = 12
@@ -262,7 +364,10 @@ function s:Init()
     execute 'nnoremap <buffer> <silent> <nowait> ' . i
           \ . ' :call <SNR>' . sid . '_Send(' . i . ')<CR>'
   endfor
-  execute 'nnoremap <buffer> <silent> ga :call <SNR>' . sid . '_Add()<CR>'
+  nnoremap <buffer> <silent> ga :call <SID>Add()<CR>
+  nnoremap <buffer> <silent> gs :call <SID>StageDraft()<CR>
+  nnoremap <buffer> <silent> gS :call <SID>OpenQueue(1)<CR>
+  autocmd QuitPre <buffer> call s:ClosePanels()
   execute 'syntax match FastSentinel /' . s:sentinel . '/ conceal'
   execute 'syntax match FastRule /^' . escape(b:fast_rule, '/\^$.*[]~') . '$/'
   syntax match FastNum /^[0-9] /
@@ -270,7 +375,7 @@ function s:Init()
   highlight FastRule ctermfg=8
   setlocal conceallevel=3 concealcursor=nvic
   set laststatus=2
-  setlocal statusline=\ q\ 返回上文\ \|\ 0-9\ 发送\ \|\ ga\ 把当前行存入空位\ 
+  let &l:statusline = ' q 返回 · gs 暂存 · gS 查看 · 0–9 常用句 · ga 存一句 '
   call s:InitNextQuestion(sid)
 endfunction
 

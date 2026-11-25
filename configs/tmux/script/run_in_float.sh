@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run a command in a small bottom-centred float, waiting for its exit status.
+# Run a command in a wide bottom-left float, waiting for its exit status.
 # Unlike open_float_pane.sh, this is synchronous: an external-editor caller
 # must not read its temporary prompt file until editing has finished.
 # Usage: run_in_float.sh TARGET_PANE COMMAND [ARG...]
@@ -37,12 +37,11 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 read -r win_w win_h < <(tmux display-message -p -t "$target" '#{window_width} #{window_height}')
-w=$((win_w - 4)); h=$((win_h - 4))
-(( w <= 100 )) || w=100
+w=$((win_w - 2)); h=$((win_h - 4))
 (( h <= 20 )) || h=20
 printf -v command '%q ' "$script_dir/run_in_float.sh" --run "$status_file" "$channel" "$@"
 float_pane="$("$script_dir/new_float_pane.sh" "$target" -c "$PWD" \
-  -x "$w" -y "$h" -X "$(( (win_w - w) / 2 ))" -Y "$(( win_h - h - 1 ))" \
+  -x "$w" -y "$h" -X 1 -Y "$(( win_h - h - 1 ))" \
   "$command" ';' set-option -p @jump-history-skip 1)"
 tmux wait-for "$channel"
 rc="$(cat "$status_file")"

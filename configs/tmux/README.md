@@ -81,7 +81,9 @@ python3 -m unittest discover -s configs/tmux/tests -v
 用 `module add tmux-3.8` 加载后，需要重启 server 才能升级；仅重新加载配置无效。
 `prefix + j → f` / `V` / `S` 直接使用原生 `break-pane -W`、`move-pane -P top-right` 和 `join-pane` 在浮窗与分屏之间互转，保留进程、pane ID 和 Agent 会话。
 
-通过 `codexr` / `clauder` 启动的 TMA 及 Pi、DSH 中，`Ctrl+G` 在窗口底部、水平居中的小浮窗里用 Vim 编辑输入，最大 100 列 × 20 行。缓冲区上下两段，中间一条横线：上面是这次要返回的文字（打开时就是输入框里的内容），下面是编号 0–9 的常用句。普通模式按数字立刻用那一句作为结果并退出，空号不退出；再按 `Ctrl+G` 会保存横线以上的草稿并返回输入框，`q` 和 `:wq` 也可以。`ga` 把光标所在行存进第一个空号，马上写到 `~/farside/vim-fast-sentences`（farside 仓库存在时；`~/.local/share/tma/vim-fast-sentences` 是指向它的符号链接。仓库不在时直接写后者。可用 `TMA_FAST_SENTENCES` 换路径）；改了编号行再退出也会写回。`:q!` 放弃未保存的修改，也不改常用句文件。编辑期间调用方会等待，关闭浮窗也会结束等待。当前会话下次按 `Ctrl+G`（Pi 已运行会话执行一次 `/reload`，DSH 已运行会话重开一次 `dsh-tui --continue`）即使用新入口。
+通过 `codexr` / `clauder` 启动的 TMA 及 Pi、DSH 中，`Ctrl+G` 在窗口左下角打开 Vim 浮窗。浮窗接近窗口全宽，最多 20 行。缓冲区上下两段，中间一条横线：上面是这次要返回的文字（打开时就是输入框里的内容），下面是编号 0–9 的常用句。普通模式按数字立刻用那一句作为结果并退出，空号不退出；再按 `Ctrl+G` 会保存横线以上的草稿并返回输入框，`q` 和 `:wq` 也可以。`ga` 把光标所在行存进第一个空号，马上写到 `~/farside/vim-fast-sentences`（farside 仓库存在时；`~/.local/share/tma/vim-fast-sentences` 是指向它的符号链接。仓库不在时直接写后者。可用 `TMA_FAST_SENTENCES` 换路径）；改了编号行再退出也会写回。`:q!` 放弃未保存的修改，也不改常用句文件。编辑期间调用方会等待，关闭浮窗也会结束等待。当前会话下次按 `Ctrl+G`（Pi 已运行会话执行一次 `/reload`，DSH 已运行会话重开一次 `dsh-tui --continue`）即使用新入口。
+
+普通模式按 `gs` 把整条草稿移到本机的**暂存消息**，然后清空草稿区。有暂存内容时，列表显示在右侧。按 `gS` 进入列表，`Enter` 把选中的消息复制回草稿，`dd` 删除暂存条目，`q` 关闭列表并将光标移回草稿。队列存于 `~/.local/state/tma/vim-fast-queue/`，也可由 `XDG_STATE_HOME` 指定状态目录。
 
 **下一个问题（Next question）** 根据你已经问过的问题和 TMA 的最新回答，猜测你下一句会问什么。TMA 空闲后由当前后端按可能性生成最多三条候选问题，Codex 和 Pi 已接入。按 `Ctrl+G` 查看候选，生成中打开也会自动更新。草稿区普通模式下按 `g1`、`g2` 或 `g3` 插入对应问题，用 `q` 返回输入框后再发送。新回合开始时清除上一轮候选。
 

@@ -3,8 +3,8 @@
 # (Ctrl+G, through VISUAL in clauder / codexr / dsh or externalEditor in Pi). The
 # system vim on local disk -- the usual nvim lives on a network filesystem and loads the full
 # config -- with a small vimrc (configs/vim/fast.vimrc), no viminfo, no swap file.
-# The vimrc shows saved sentences 0-9 under the draft (configs/vim/fast-sentences.vim).
-# In tmux, edit in a small focused float and wait for it to return the prompt.
+# The vimrc shows saved sentences and local staged messages with the draft.
+# In tmux, edit in a focused float and wait for it to return the prompt.
 set -euo pipefail
 repo_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 
@@ -64,12 +64,13 @@ if [[ "${1:-}" == --resolve-sentences ]]; then
 fi
 
 sentences="$(resolve_sentences)"
+queue="${XDG_STATE_HOME:-$HOME/.local/state}/tma/vim-fast-queue"
 editor=(/usr/bin/vim -u "$repo_dir/configs/vim/fast.vimrc" -i NONE -n)
 # The float is a new pane, so it does not inherit this process's environment.
-# Pass the resolved path on the command line.
+# Pass the resolved paths on the command line.
 if [[ -n "${TMUX:-}" && -n "${TMUX_PANE:-}" ]]; then
   exec "$repo_dir/configs/tmux/script/run_in_float.sh" "$TMUX_PANE" \
-    env "TMA_FAST_SENTENCES=$sentences" "TMA_NEXT_QUESTION_PANE=$TMUX_PANE" "${editor[@]}" "$@"
+    env "TMA_FAST_SENTENCES=$sentences" "TMA_FAST_QUEUE=$queue" "TMA_NEXT_QUESTION_PANE=$TMUX_PANE" "${editor[@]}" "$@"
 fi
-export TMA_FAST_SENTENCES="$sentences"
+export TMA_FAST_SENTENCES="$sentences" TMA_FAST_QUEUE="$queue"
 exec "${editor[@]}" "$@"

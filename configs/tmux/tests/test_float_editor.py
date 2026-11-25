@@ -42,8 +42,10 @@ class FloatEditorTest(unittest.TestCase):
         ))
         self.pane = self.tmux("display-message", "-p", "-t", "test:", "#{pane_id}")
         self.sentences = self.root / "sentences"
+        state = self.root / "local-state"
+        self.queue = state / "tma/vim-fast-queue"
         self.env = dict(os.environ, TMUX=self.socket + ",0,0", TMUX_PANE=self.pane,
-                        TMPDIR=self.temp.name, TMA_FAST_SENTENCES=str(self.sentences))
+                        TMPDIR=self.temp.name, TMA_FAST_SENTENCES=str(self.sentences), XDG_STATE_HOME=str(state))
         self.file = self.root / "prompt's $(literal) 中文.md"
         self.file.write_text("draft prompt\n")
 
@@ -75,14 +77,14 @@ class FloatEditorTest(unittest.TestCase):
         self.assertEqual(self.floats(), [])
         self.assertEqual(list(self.root.glob("tmux-float-editor.*")), [])
 
-    def test_zoomed_prompt_opens_small_float_and_returns_only_after_save(self):
+    def test_zoomed_prompt_opens_wide_left_aligned_float_and_returns_after_save(self):
         self.tmux("split-window", "-d", "-t", self.pane, "/bin/sh")
         self.tmux("resize-pane", "-Z", "-t", self.pane)
         process, floating = self.start_vim()
         self.assertIsNone(process.poll())
         self.assertEqual(self.tmux("display-message", "-p", "-t", floating,
-                                   "#{pane_width}|#{pane_height}|#{pane_active}|#{@jump-history-skip}"),
-                         "98|18|1|1")
+                                   "#{pane_left}|#{pane_width}|#{pane_height}|#{pane_active}|#{@jump-history-skip}"),
+                         "2|116|18|1|1")
         self.tmux("send-keys", "-t", floating, "gg^C", "edited prompt", "Escape")
         self.assertEqual(self.file.read_text(), "draft prompt\n")
         self.assertIsNone(process.poll())
@@ -162,19 +164,56 @@ class FloatEditorTest(unittest.TestCase):
         self.assertNotIn("\u2500", self.file.read_text())
         self.assert_clean()
 
+    def test_staged_multiline_drafts_stay_local_and_can_be_recalled_and_deleted(self):
+        original = "draft prompt\n\nsecond line 中文\n"
+        self.file.write_text(original)
+        self.sentences.write_text("0 saved sentence\n")
+        process, floating = self.start_vim()
+        self.tmux("send-keys", "-t", floating, "gs")
+        self.wait_for(lambda: "暂存消息" in self.tmux("capture-pane", "-p", "-t", floating))
+        self.assertEqual(self.file.read_text(), original)
+        first, = self.queue.glob("*.msg")
+        self.assertEqual(first.read_text(), original)
+        self.tmux("send-keys", "-t", floating, "q")
+        self.assertEqual(process.wait(timeout=5), 0, process.stderr.read().decode())
+        self.assertEqual(self.file.read_text(), "\n")
+
+        self.file.write_text("later draft\n")
+        process, floating = self.start_vim("later draft")
+        self.wait_for(lambda: "1  draft prompt" in self.tmux("capture-pane", "-p", "-t", floating))
+        self.tmux("send-keys", "-t", floating, "gs")
+        self.wait_for(lambda: len(list(self.queue.glob("*.msg"))) == 2)
+        self.tmux("send-keys", "-t", floating, "gS", "gg", "Enter", "C-g")
+        self.assertEqual(process.wait(timeout=5), 0, process.stderr.read().decode())
+        self.assertEqual(self.file.read_text(), original)
+        self.assertEqual(first.read_text(), original)
+
+        process, floating = self.start_vim("later draft")
+        self.tmux("send-keys", "-t", floating, "gS", "gg", "dd", "C-g")
+        self.assertEqual(process.wait(timeout=5), 0, process.stderr.read().decode())
+        second, = self.queue.glob("*.msg")
+        self.assertEqual(second.read_text(), "later draft\n")
+        self.assertEqual(self.file.read_text(), original)
+        self.assertEqual(self.sentences.read_text(), "0 saved sentence\n")
+        self.assert_clean()
+
     def test_predicted_questions_appear_while_editing_and_can_be_added_to_draft(self):
         self.tmux("set-option", "-g", "@tma_next_question_enabled", "on")
         self.tmux("set-option", "-p", "-t", self.pane, "@ai_agent_running", "0")
         self.tmux("set-option", "-p", "-t", self.pane, "@tma_next_question",
                   json.dumps({"state": "working"}))
         self.sentences.write_text("0 saved sentence\n")
+        self.queue.mkdir(parents=True)
+        (self.queue / "1.msg").write_text("a separate staged draft\n")
         process, floating = self.start_vim("正在猜你的下一个问题")
-        self.assertIn("下一个问题 |", self.tmux("capture-pane", "-p", "-t", floating))
+        screen = self.tmux("capture-pane", "-p", "-t", floating)
+        self.assertIn("下一个问题 |", screen)
+        self.assertIn("a separate staged draft", screen)
         questions = ["How long is the lease?", "How do the two rollbacks compare?"]
         self.tmux("set-option", "-p", "-t", self.pane, "@tma_next_question",
                   json.dumps({"state": "ready", "questions": questions}))
         self.wait_for(lambda: questions[1] in self.tmux("capture-pane", "-p", "-t", floating))
-        self.tmux("send-keys", "-t", floating, "g2")
+        self.tmux("send-keys", "-t", floating, "gS", "q", "g2")
         self.assertEqual(self.file.read_text(), "draft prompt\n")
         self.tmux("send-keys", "-t", floating, "C-w", "k", "C-g")
         self.assertEqual(process.wait(timeout=5), 0, process.stderr.read().decode())
