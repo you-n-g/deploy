@@ -63,18 +63,28 @@ tma_codex_fork_command() {
 tma_codex_last_message() {
   tma_codex_history "$1" "$2" last
 }
+tma_codex_working_rows() {
+  # The status widget renders a full line above the composer. Match its timed
+  # interrupt hint, allowing custom headers and optional background/hook text.
+  grep -Ei '^[^[:space:]].* \(([0-9]+[hm] )*[0-9]+s • [^()]+ to interrupt\)( ·.*)?[[:space:]]*$' <<<"$1"
+}
+tma_codex_foreground_busy() {
+  tma_codex_working_rows "$(tail -n 10 <<<"$1")" >/dev/null
+}
 tma_codex_tui_state() {
-  local recent="$1"
+  local recent working
+  recent="$(tail -n 10 <<<"$1")"
+  working="$(tma_codex_working_rows "$recent")" || return 0
   # Codex 0.167.1 can compact before UserPromptSubmit (a 62s gap in 09d9346).
   # Existing sessions retain loaded hook config: retire this detector only
   # after a native start/PreCompact event is verified on those sessions too.
   # Require the live footer, never a completed "Context compacted" history row.
-  if printf '%s\n' "$recent" | grep -Eiq '^[[:space:]]*[^[:alnum:][:space:]]?[[:space:]]*Compacting context[[:space:]]*\([^)]*esc[[:space:]]+to[[:space:]]+interrupt'; then
+  if grep -Eiq '^(• )?Compacting context \(' <<<"$working"; then
     printf 'running\ttui-output:compacting\n'
   # Automatic /goal continuations may repaint Working without a submit hook;
   # PreToolUse cannot cover model-only resumes. Prefer a native resume event
   # (e.g. PreModelRequest) once coverage is verified for both kinds of turns.
-  elif printf '%s\n' "$recent" | grep -Eiq 'pursuing[[:space:]]+goal|<goal_context>|active[[:space:]]+thread[[:space:]]+goal|tasks[[:space:]]+[0-9]+/[0-9]+' && tma_default_foreground_busy "$recent"; then
+  elif grep -Eiq 'pursuing[[:space:]]+goal|<goal_context>|active[[:space:]]+thread[[:space:]]+goal|tasks[[:space:]]+[0-9]+/[0-9]+' <<<"$recent"; then
     printf 'running\ttui-output:goal-running\n'
   fi
 }

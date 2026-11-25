@@ -45,7 +45,13 @@ class StaleRunningStateTest(unittest.TestCase):
             [self.tmux_bin, "-S", self.socket, "kill-server"], stderr=subprocess.DEVNULL
         ))
         self.pane = self.tmux("display-message", "-p", "-t", "test:", "#{pane_id}")
-        (self.root / "codex").symlink_to("/bin/sleep")
+        # A renamed multicall sleep binary may dispatch on argv[0]. A FIFO
+        # keeps this stub blocked with the process name the tracker expects.
+        fifo = self.root / "codex-wait"
+        os.mkfifo(fifo)
+        codex = self.root / "codex"
+        codex.write_text(f"#!/bin/sh\nread -r unused < {shlex.quote(str(fifo))}\n")
+        codex.chmod(0o755)
         self.loop_ticks = self.root / "loop-ticks"
         sleep_wrapper = self.root / "sleep"
         sleep_wrapper.write_text(
@@ -169,6 +175,28 @@ class StaleRunningStateTest(unittest.TestCase):
         self.start_tracker()
         self.wait_for(lambda: self.option("@ai_agent_running") == "0", timeout=5)
         self.assertIn("source=tui-output:stale-running-idle", self.state_log.read_text())
+
+    def test_goal_examples_in_answer_do_not_start_or_keep_running(self):
+        screen = self.root / "mock-screen.txt"
+        screen.write_text(
+            "• Here are examples of status text from the terminal:\n"
+            "   Pursuing goal with Working …\n"
+            "   Working (14m 16s • esc to interrupt)\n"
+            "› Ask Codex to do anything\n"
+        )
+        self.tmux("respawn-pane", "-k", "-t", self.pane,
+                  "cat {}; exec {} 600".format(shlex.quote(str(screen)),
+                                                shlex.quote(str(self.root / "codex"))))
+        subprocess.check_call([TRACK_STATE, "init", self.pane], env=self.env)
+        self.start_tracker()
+        self.wait_for(lambda: self.tick_count() >= 3)
+        self.assertEqual(self.option("@ai_agent_running"), "0")
+
+        subprocess.check_call([TRACK_STATE, "running", self.pane], env=self.env)
+        self.wait_for(lambda: self.option("@ai_agent_running") == "0", timeout=5)
+        log = self.state_log.read_text()
+        self.assertIn("source=tui-output:stale-running-idle", log)
+        self.assertNotIn("source=tui-output:goal-running", log)
 
 
 if __name__ == "__main__":
