@@ -7,6 +7,7 @@ import pty
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import termios
 import time
@@ -92,6 +93,7 @@ class BondPaneTest(unittest.TestCase):
         self.bond_cmd("set", self.a, self.b)
         self.assertEqual(self.bond_of(self.a), self.b)
         self.assertEqual(self.bond_of(self.b), self.a)
+        self.assertNotIn("已双向绑定", self.tmux("show-messages"))
         self.assertEqual(self.bond_cmd("target", "--format", "target", self.a).stdout.strip(), "work:1.0")
 
         self.tmux("switch-client", "-c", self.client, "-t", self.a)
@@ -168,8 +170,9 @@ class BondPaneTest(unittest.TestCase):
 
         # Spawn a fake codex process in `c` so _ai_pane_fzf_list shows `[pane %X bonded]`.
         fake_ai = self.root / "codex"
-        fake_ai.symlink_to("/bin/sleep")
-        self.tmux("respawn-pane", "-k", "-t", self.c, str(fake_ai) + " 600")
+        shutil.copy2(sys.executable, fake_ai)
+        self.tmux("respawn-pane", "-k", "-t", self.c, str(fake_ai), "-c", "import time; time.sleep(600)")
+        self.wait_for(lambda: self.tmux("display-message", "-p", "-t", self.c, "#{pane_current_command}") == "codex")
         out = subprocess.check_output(
             ["bash", "-c", 'source "$1"; _ai_pane_rows -a | _ai_pane_fzf_list "work:0.0"', "test", LIB],
             env=self.env, universal_newlines=True,

@@ -113,7 +113,6 @@ do_set() {
     set-option -pq -t "$src" @bond_target_fmt "$(target_fmt_for "$dst")" \; \
     set-option -pq -t "$dst" @bond_pane "$src" \; \
     set-option -pq -t "$dst" @bond_target_fmt "$(target_fmt_for "$src")"
-  report "已双向绑定：$(pane_label "$src") ↔ $(pane_label "$dst")  [prefix k b 互跳]"
 }
 
 resolve_bonded_into() {
