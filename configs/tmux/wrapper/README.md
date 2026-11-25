@@ -59,7 +59,7 @@ stdout 只放结果，诊断写 stderr。`*_command` 返回命令文本，不执
 | `skills_dir` | 无 → skills 链接路径，默认 `~/.<backend>/skills` |
 
 `session_id`、`fork_command`、`last_message`、`history` 等没有通用实现，未实现时明确报不支持。
-「下一个问题」优先用后端提供的 `next_question_fork_command`。Codex 通过 `codex exec fork --ephemeral` 接续当前会话。提供 `next_question_command` 的后端用近期对话摘录生成候选，Pi 从 prompt 读取 JSON 格式要求。生成器统一校验收到的 JSON。
+「下一个问题」默认优先用后端提供的 `next_question_fork_command`。Codex 通过 `codex exec fork --ephemeral` 接续当前会话。设置 `conf-tma --set next-question-fork off` 可统一使用 `next_question_command` 和近期对话摘录。Pi 从 prompt 读取 JSON 格式要求。生成器统一校验收到的 JSON。
 Codex 的 `last_message` 从当前会话日志的 `task_complete.last_agent_message` 读取最近完整回答，
 不会发送 Ctrl+O 或等待终端剪贴板确认；新回合的中途说明不会覆盖上一条完整回答。
 Gemini 支持启动、headless、hooks、TUI 状态检测、会话 ID 和历史导出；尚未实现 fork 或最近回答提取。

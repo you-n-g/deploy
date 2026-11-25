@@ -162,6 +162,13 @@ tma_example_headless_command() { printf 'cat > %q' "$3"; }
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), tmux("display-message", "-pt", pane, "#{pane_pid}"))
 
+        tmux("set-option", "-g", "@tma_next_question_fork", "off")
+        context = subprocess.check_output([*args[:-1], "--context"], env=self.env, text=True)
+        self.assertEqual(context.strip(), "transcript")
+        result = subprocess.run(args, env=self.env, input=prompt, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, prompt)
+
     def test_new_backend_launches_and_floats_without_restarting(self):
         tmux, pane = self.start_tmux()
         tmux("set-environment", "-g", "TMUX_AI_TOOL", "")

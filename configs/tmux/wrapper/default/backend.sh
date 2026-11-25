@@ -73,7 +73,9 @@ tma_default_next_question_for_pane() {
   read -r pid backend <<<"$process"
   backend="${backend##*/}"
   if [[ "$2" == --context ]]; then
-    if declare -F "tma_${backend}_next_question_fork_command" >/dev/null; then
+    local prefer_fork
+    prefer_fork="$(tmux show-option -gqv @tma_next_question_fork)" || return
+    if [[ "$prefer_fork" != off ]] && declare -F "tma_${backend}_next_question_fork_command" >/dev/null; then
       printf 'fork\n'
     else
       printf 'transcript\n'

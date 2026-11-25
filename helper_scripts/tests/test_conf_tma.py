@@ -49,6 +49,17 @@ class ConfTmaTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(shown["send-to-orchestrator"], "on")
         self.assertEqual(shown["ai-tool"], "codex")
         self.assertEqual(shown["lm-progress"], "off")
+        self.assertEqual(shown["next-question-fork"], "on")
+
+        result = self.cli("--set", "next-question-fork", "off")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "next-question-fork\toff")
+        self.assertEqual(self.tmux("show-option", "-gqv", "@tma_next_question_fork"), "off")
+
+        result = self.cli("--set", "next-question-fork", "on")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "next-question-fork\ton")
+        self.assertEqual(self.tmux("show-option", "-gqv", "@tma_next_question_fork"), "")
 
         # Numeric 1/0 written by Ctrl-O in fzf or apply_status_lines.sh is understood too.
         self.tmux("set-option", "-g", "@tmuxg-show-orchestrator", "0")
@@ -86,7 +97,7 @@ class ConfTmaTests(unittest.IsolatedAsyncioTestCase):
             async with app.run_test(size=(120, 45)) as pilot:
                 self.assertEqual(
                     [s.tab for s in conf.SETTINGS],
-                    ["preview-width", "tma-count", "orchestrator", "ai-tool", "lm-progress"],
+                    ["preview-width", "tma-count", "orchestrator", "ai-tool", "lm-progress", "next-question"],
                 )
                 options = app.query_one("#preview-width-choices", OptionList)
                 self.assertEqual(options.get_option_at_index(options.highlighted).id, "full")
@@ -116,6 +127,14 @@ class ConfTmaTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(app.query_one(TabbedContent).active, "lm-progress")
                 await pilot.press("down", "right")
                 self.assertEqual(self.tmux("show-option", "-gqv", "@lm_progress"), "mean")
+
+                await pilot.press("6")
+                self.assertEqual(app.query_one(TabbedContent).active, "next-question")
+                question_switches = app.query_one("#next-question-choices", SelectionList)
+                self.assertEqual(set(question_switches.selected), {"next-question", "next-question-fork"})
+                await pilot.press("down", "space")
+                self.assertEqual(self.tmux("show-option", "-gqv", "@tma_next_question_fork"), "off")
+                self.assertEqual(question_switches.selected, ["next-question"])
 
 
 if __name__ == "__main__":

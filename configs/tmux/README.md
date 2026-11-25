@@ -87,6 +87,8 @@ python3 -m unittest discover -s configs/tmux/tests -v
 
 `prefix + Ctrl+S` 打开 TMA 设置。按 `6` 进入 **Next question** 页，再按空格切换。命令行对应 `conf-tma --set next-question on` 或 `conf-tma --set next-question off`。`prefix + Alt+S` 保存 tmux 会话。
 
+**Prefer native fork when supported** 默认开启。支持原生 fork 的后端用临时 fork 生成候选，其余用近期对话摘录。用空格关闭此项，或运行 `conf-tma --set next-question-fork off`，可统一使用对话摘录。用 `conf-tma --set next-question-fork on` 恢复默认。
+
 左下角当前 TMA 旁的灰蓝 `?` 表示「下一个问题」已启用，黄色 `…` 表示正在猜测，绿色 `?` 表示可以打开 `Ctrl+G` 查看，红色 `!` 表示生成失败。关闭功能时隐藏标记。
 
 候选生成后，预览浮在窗口左下角，覆盖输入区的空白处。窗口太窄时，预览会移到英文纠错浮窗上方。回到该窗口后，下一次输入会关闭预览，候选仍可在 `Ctrl+G` 中选用。

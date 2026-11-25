@@ -155,10 +155,12 @@ SETTINGS = (
         switches=(
             Switch("next-question", "Guess my next question for Ctrl+G",
                    "@tma_next_question_enabled", True, store_default=True),
+            Switch("next-question-fork", "Prefer native fork when supported",
+                   "@tma_next_question_fork", True),
         ),
         help=(
             "Guess what you are likely to ask when a supported TMA finishes its turn. "
-            "Press Space to toggle question prediction and its status badges."
+            "With native fork off, use a recent transcript. Press Space to toggle either setting."
         ),
     ),
 )
