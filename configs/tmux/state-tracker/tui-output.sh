@@ -53,40 +53,15 @@ capture_recent_output() {
 # selects the measure maybe_mark_stale_running_idle consults.
 QUIET_SOURCE="${TMUX_AI_STATE_TRACKER_QUIET_SOURCE:-pane-output}"
 
-# From the last read_pane.
-seconds_since_window_activity() {
-  printf '%s\n' "$(( $(date +%s) - activity ))"
-}
-
-# Updated by note_pane_output on every loop iteration; read by
-# seconds_since_pane_output.
 pane_output_snapshot=""
-pane_output_changed_at="$(date +%s)"
+pane_output_changed_at="$SECONDS"
 
 note_pane_output() {
   local recent="$1"
 
   [ "$recent" != "$pane_output_snapshot" ] || return 0
   pane_output_snapshot="$recent"
-  pane_output_changed_at="$(date +%s)"
-}
-
-seconds_since_pane_output() {
-  local now
-
-  now="$(date +%s)"
-  printf '%s\n' "$((now - pane_output_changed_at))"
-}
-
-seconds_since_activity() {
-  case "$QUIET_SOURCE" in
-    pane-output) seconds_since_pane_output ;;
-    window-activity) seconds_since_window_activity ;;
-    *)
-      printf 'unknown TMUX_AI_STATE_TRACKER_QUIET_SOURCE: %s\n' "$QUIET_SOURCE" >&2
-      exit 1
-      ;;
-  esac
+  pane_output_changed_at="$SECONDS"
 }
 
 # TODO NOTE (turn liveness): prefer a structured active-turn state over footer
@@ -120,16 +95,12 @@ ensure_state() {
 # The state as of the last read_pane.
 current_ai_state() {
   if [[ -n "$pending" ]]; then
-    printf 'pending\n'
-    return
+    ai_state=pending
+  elif [[ "$running" == "1" || "$background" == "1" ]]; then
+    ai_state=busy
+  else
+    ai_state=idle
   fi
-
-  if [[ "$running" == "1" || "$background" == "1" ]]; then
-    printf 'busy\n'
-    return
-  fi
-
-  printf 'idle\n'
 }
 
 emit_busy_to_idle() {
@@ -151,9 +122,19 @@ emit_busy_to_idle() {
 # It always returns 0 so the main loop can run other independent detectors.
 maybe_mark_stale_running_idle() {
   local recent="$1"
-  local idle_after
+  local idle_after quiet_seconds
 
   [[ "$running" == "1" ]] || return 0
+  idle_after="${TMUX_AI_STATE_TRACKER_RUNNING_IDLE_AFTER:-10}"
+  case "$QUIET_SOURCE" in
+    pane-output) quiet_seconds=$((SECONDS - pane_output_changed_at)) ;;
+    window-activity) quiet_seconds=$((${EPOCHSECONDS:-$(date +%s)} - activity)) ;;
+    *)
+      printf 'unknown TMUX_AI_STATE_TRACKER_QUIET_SOURCE: %s\n' "$QUIET_SOURCE" >&2
+      exit 1
+      ;;
+  esac
+  (( quiet_seconds >= idle_after )) || return 0
 
   # Silence alone is not evidence of an ended turn. During the model phase the
   # TUI only repaints when tokens arrive, so a stalled API stream freezes the
@@ -161,14 +142,14 @@ maybe_mark_stale_running_idle() {
   # once 69s, all well past the timeout. The interrupt footer stays up through
   # all of it, so requiring its absence is what separates a stalled live turn
   # from a dead one.
-  if has_foreground_working_marker "$recent"; then
-    return 0
+  if [[ -z "$foreground_marker" ]]; then
+    if has_foreground_working_marker "$recent"; then
+      foreground_marker=1
+    else
+      foreground_marker=0
+    fi
   fi
-
-  idle_after="${TMUX_AI_STATE_TRACKER_RUNNING_IDLE_AFTER:-10}"
-  if (( $(seconds_since_activity) < idle_after )); then
-    return 0
-  fi
+  [[ "$foreground_marker" == "0" ]] || return 0
 
   # This covers Codex interrupt paths such as ESC, where the foreground turn is
   # cancelled in the TUI but the normal Stop hook does not fire.
@@ -222,7 +203,8 @@ read_pane() {
 
 wait_for_ai_proc || exit 0
 read_pane || exit 0
-last_ai_state="$(current_ai_state)"
+current_ai_state
+last_ai_state="$ai_state"
 # capture-pane only when the window has had output since the last capture
 # (#{window_activity}; a split sibling's output costs an extra capture, never
 # a missed one), and at least every CAPTURE_EVERY seconds regardless.
@@ -230,13 +212,17 @@ CAPTURE_EVERY="${TMUX_AI_STATE_TRACKER_CAPTURE_EVERY:-30}"
 captured_activity=""
 captured_at=0
 recent=""
+detected_screen=""
+detected_backend=""
+desired_state=""
+foreground_marker=""
 
 while read_pane && select_active_backend "$pane_pid"; do
-  ai_state="$(current_ai_state)"
+  current_ai_state
   emit_busy_to_idle "$last_ai_state" "$ai_state"
   last_ai_state="$ai_state"
   if [[ "$activity" != "$captured_activity" ]] || (( SECONDS - captured_at >= CAPTURE_EVERY )); then
-    capture_started_at="$(date +%s)"
+    capture_started_at="${EPOCHSECONDS:-$(date +%s)}"
     recent="$(capture_recent_output)"
     note_pane_output "$recent"
     # #{window_activity} has one-second resolution: a capture started during the
@@ -249,7 +235,14 @@ while read_pane && select_active_backend "$pane_pid"; do
     fi
     captured_at=$SECONDS
   fi
-  desired_state="$(detect_tui_state "$recent")"
+  # A new state flag can require applying the same result again. Only the
+  # backend and captured text affect the screen detector itself.
+  if [[ "$recent" != "$detected_screen" || "$active_backend" != "$detected_backend" ]]; then
+    desired_state="$(detect_tui_state "$recent")"
+    detected_screen="$recent"
+    detected_backend="$active_backend"
+    foreground_marker=""
+  fi
   if [[ -n "$desired_state" ]]; then
     ensure_state "$desired_state"
   fi
