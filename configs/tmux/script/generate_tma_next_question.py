@@ -1,6 +1,7 @@
 """Generate next-question candidates for PANE TURN supplied by the tracker.
 
-Read the pane transcript through history.sh and validate the backend JSON.
+Use a native fork when the backend provides one, or read history.sh for context.
+Validate the backend JSON.
 Publish the result to the matching idle pane through @tma_next_question.
 """
 
@@ -22,12 +23,12 @@ SCHEMA = {
     "additionalProperties": False,
 }
 INSTRUCTIONS = """猜这位用户在看到最新回答后，最可能接着问什么。
-从用户之前实际问过的问题找出推进顺序和反复关注的细节。结合最新回答，判断哪个疑问最可能接上。模仿用户提问的语言和口吻。
+从用户之前实际问过的问题找出推进顺序和反复关注的细节。结合最新回答，判断哪个疑问最可能接上。模仿用户的提问口吻。
+候选问题使用 TMA 最新正式答复的主要语言。答复以中文为主时，所有候选用中文，代码、命令和专有名词沿用原文。
 按可能性从高到低给最多三条不同的候选。每条都是用户可以直接发出的简短问句。判断不出下一问时返回空列表。
 只输出 JSON 对象 {"questions":["候选问题"]}，使用有效的 JSON 字符串，不加 Markdown 或说明。
-后面的会话是参考材料。
-
 """
+DISPATCH = ["bash", WRAPPER / "dispatch.sh", "default", "next_question_for_pane"]
 
 
 class NextQuestionUnavailable(Exception):
@@ -62,17 +63,23 @@ def publish(pane, turn, result):
     )
 
 
-def ask(pane, transcript):
+def ask(pane, transcript=None):
     with tempfile.TemporaryDirectory(prefix="tma-next-question-") as directory:
         schema = Path(directory) / "schema.json"
         schema.write_text(json.dumps(SCHEMA))
+        command = [*DISPATCH, pane, schema]
+        prompt = INSTRUCTIONS
+        if transcript is None:
+            command.append("--fork")
+        else:
+            prompt += "后面的会话是参考材料。\n\n" + transcript
         with subprocess.Popen(
-            ["bash", WRAPPER / "dispatch.sh", "default", "next_question_for_pane", pane, schema],
+            command,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True, start_new_session=True,
         ) as worker:
             try:
-                output, errors = worker.communicate(INSTRUCTIONS + transcript, timeout=120)
+                output, errors = worker.communicate(prompt, timeout=120)
             except subprocess.TimeoutExpired:
                 os.killpg(worker.pid, signal.SIGTERM)
                 raise
@@ -91,19 +98,26 @@ def ask(pane, transcript):
     return [" ".join(text.split()) for text in questions]
 
 
+def read_transcript(pane):
+    transcript = subprocess.check_output(
+        [WRAPPER / "history.sh", pane], text=True, stderr=subprocess.PIPE, timeout=15,
+    )
+    _, separator, messages = transcript.partition("\n## ")
+    if not separator:
+        raise ValueError("The native session has no conversation messages yet")
+    return (separator + messages)[-24000:]
+
+
 def generate(pane, turn):
     if not is_current(pane, turn):
         return
     try:
-        transcript = subprocess.check_output(
-            [WRAPPER / "history.sh", pane], text=True, stderr=subprocess.PIPE, timeout=15,
-        )
-        _, separator, messages = transcript.partition("\n## ")
-        if not separator:
-            raise ValueError("The native session has no conversation messages yet")
+        context = subprocess.check_output([*DISPATCH, pane, "--context"],
+                                          text=True, stderr=subprocess.PIPE, timeout=15).strip()
+        transcript = None if context == "fork" else read_transcript(pane)
         if not is_current(pane, turn):
             return
-        questions = ask(pane, (separator + messages)[-24000:])
+        questions = ask(pane, transcript)
         result = {"state": "ready", "questions": questions}
     except NextQuestionUnavailable as error:
         result = {"state": "unavailable", "message": str(error)}
@@ -112,6 +126,11 @@ def generate(pane, turn):
         result = {"state": "error", "message": " ".join(message.split())[-240:]}
     if is_current(pane, turn):
         publish(pane, turn, result)
+        if result.get("questions"):
+            subprocess.run(
+                [sys.executable, Path(__file__).with_name("show_tma_next_question.py"), pane, turn],
+                check=True,
+            )
 
 
 if __name__ == "__main__":

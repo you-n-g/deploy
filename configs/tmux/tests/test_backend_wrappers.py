@@ -137,6 +137,8 @@ tma_example_headless_command() { printf 'cat > %q' "$3"; }
         tmux, pane = self.start_tmux()
         tmux("set-environment", "-g", "TMUX_AI_TOOL", "codex")
         args = ["bash", str(WRAPPERS / "dispatch.sh"), "default", "next_question_for_pane", pane, "/schema"]
+        context = subprocess.check_output([*args[:-1], "--context"], env=self.env, text=True)
+        self.assertEqual(context.strip(), "transcript")
         result = subprocess.run(args, env=self.env, capture_output=True, text=True)
         self.assertEqual(result.returncode, 69, result.stderr)
         self.assertIn("backend example does not support next_question_command", result.stderr)
@@ -151,6 +153,14 @@ tma_example_headless_command() { printf 'cat > %q' "$3"; }
         result = subprocess.run(args, env=self.env, input=prompt, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, prompt)
+
+        with (self.wrappers / "example/backend.sh").open("a") as backend:
+            backend.write('tma_example_next_question_fork_command() { printf \'printf "%%s\\\\n" %q > %q\' "$5" "$3"; }\n')
+        context = subprocess.check_output([*args[:-1], "--context"], env=self.env, text=True)
+        self.assertEqual(context.strip(), "fork")
+        result = subprocess.run([*args, "--fork"], env=self.env, input=prompt, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), tmux("display-message", "-pt", pane, "#{pane_pid}"))
 
     def test_new_backend_launches_and_floats_without_restarting(self):
         tmux, pane = self.start_tmux()

@@ -6,6 +6,7 @@ Put tmux 3.8 first on PATH to run the integration cases.
 import errno
 import fcntl
 import importlib.util
+import json
 import os
 from pathlib import Path
 import pty
@@ -216,6 +217,71 @@ class FloatPositionTest(unittest.TestCase):
                                    "#{pane_left} #{pane_top} #{pane_width} #{pane_height}"),
                          "91 31 13 4")
         self.assert_preserved()
+
+    def test_next_question_preview_waits_for_input_in_its_window(self):
+        self.tmux("respawn-pane", "-k", "-t", self.base, "/bin/sh")
+        self.tmux("set-option", "-g", "@tma_next_question_enabled", "on")
+        for option, value in {
+            "@ai_agent_running": "0",
+            "@tma_next_question_turn": "12-34",
+            "@tma_next_question_status": "ready",
+            "@tma_next_question": json.dumps({"questions": ["接下来怎么验证？"]}),
+        }.items():
+            self.tmux("set-option", "-p", "-t", self.base, option, value)
+        correction = subprocess.check_output(
+            [str(TMUX_DIR / "script/new_float_pane.sh"), self.base, "-d",
+             "-x", "50", "-y", "8", "-X", "69", "-Y", "31", "sleep 600"],
+            env=self.env, text=True,
+        ).strip()
+        self.tmux("set-option", "-p", "-t", correction, "@english_correction", "1")
+        terminal = self.attach()
+        client = self.tmux("list-clients", "-F", "#{client_name}")
+        away = self.tmux("new-window", "-dP", "-F", "#{pane_id}", "/bin/sh")
+        self.tmux("switch-client", "-c", client, "-t", away)
+        subprocess.run(
+            [sys.executable, TMUX_DIR / "script/show_tma_next_question.py", self.base, "12-34"],
+            check=True, env=self.env,
+        )
+
+        def preview():
+            return self.tmux("list-panes", "-t", self.base, "-f", "#{@tma_next_question_preview}",
+                             "-F", "#{pane_id}")
+
+        def geometry(pane):
+            return tuple(map(int, self.tmux("display-message", "-p", "-t", pane,
+                                           "#{pane_left} #{pane_top} #{pane_width} #{pane_height}").split()))
+
+        floating = preview()
+        self.assertTrue(floating)
+        self.wait_for(lambda: "接下来怎么验证？" in self.tmux("capture-pane", "-p", "-t", floating))
+        left, top, width, height = geometry(floating)
+        self.assertEqual(left, 2)
+        self.assertEqual(top + height, 38)
+        self.assertLess(left + width, geometry(correction)[0] - 1)
+        self.tmux("resize-pane", "-t", correction, "-x", "112", "-y", "10", ";",
+                  "move-pane", "-t", correction, "-X", "7", "-Y", "29")
+        correction_top = geometry(correction)[1]
+
+        def preview_above_correction():
+            left, top, _, height = geometry(floating)
+            return left == 2 and top + height < correction_top - 1
+
+        self.wait_for(preview_above_correction)
+        self.tmux("kill-pane", "-t", correction)
+        self.wait_for(lambda: geometry(floating) == (left, top, width, height))
+        self.assertEqual(self.tmux("list-clients", "-F", "#{pane_id}"), away)
+        os.write(terminal, b"x")
+        self.wait_for(lambda: self.tmux("capture-pane", "-p", "-t", away).endswith("x"))
+        self.tmux("switch-client", "-c", client, "-t", self.base)
+        self.wait_for(lambda: "接下来怎么验证？".encode() in self.output)
+        # tmux measures client activity in seconds.
+        time.sleep(1.1)
+        self.assertEqual(preview(), floating)
+        self.assertEqual(self.tmux("list-clients", "-F", "#{pane_id}"), self.base)
+        os.write(terminal, b"y")
+        self.wait_for(lambda: preview() == "")
+        self.assertTrue(self.tmux("capture-pane", "-p", "-t", self.base).endswith("y"))
+        self.assertEqual(self.tmux("show-option", "-pqv", "-t", self.base, "@tma_next_question_status"), "ready")
 
     def test_scrollbar_space_is_preserved_across_repeated_center_and_clip(self):
         self.tmux("set-option", "-w", "-t", self.pane, "pane-scrollbars", "on")

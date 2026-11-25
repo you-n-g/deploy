@@ -11,6 +11,8 @@ from history import export, process_setting, snapshot, text_content, unique_log
 
 def transcript(pid, session):
     # The live fd is authoritative for forks and non-default Codex homes.
+    base = 'rollout-*-' + session
+    legacy, segment = base + '.jsonl', base + '_*.jsonl'
     descriptors = Path('/proc') / str(pid) / 'fd'
     paths = []
     if descriptors.is_dir():
@@ -19,14 +21,19 @@ def transcript(pid, session):
                 path = Path(os.readlink(str(descriptor)))
             except FileNotFoundError:
                 continue  # The target closed this descriptor during the scan.
-            if path.name.startswith('rollout-') and path.name.endswith('-' + session + '.jsonl'):
+            if path.match(legacy) or path.match(segment):
                 paths.append(path)
     if paths:
         return unique_log(paths, 'Codex session ' + session)
     # A resumed session may not keep a rollout fd open while idle.
     root = Path(process_setting(pid, 'CODEX_HOME', str(Path.home() / '.codex')))
     for directory in ('sessions', 'archived_sessions'):
-        paths.extend((root / directory).glob('**/rollout-*-' + session + '.jsonl'))
+        for pattern in (legacy, segment):
+            paths.extend((root / directory).rglob(pattern))
+    if any(path.match(segment) for path in paths):
+        # Split rollouts use the segment creation timestamp in the filename.
+        newest = max(path.name for path in paths)
+        paths = [path for path in paths if path.name == newest]
     return unique_log(paths, 'Codex session ' + session)
 
 

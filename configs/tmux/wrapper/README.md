@@ -43,9 +43,10 @@ stdout 只放结果，诊断写 stderr。`*_command` 返回命令文本，不执
 | `launch_command` | `MODEL EFFORT [ARGS...]` → 交互启动命令；空字符串表示未指定；模型在 zsh 加载 rc 后设置 |
 | `headless` | `PANE`，stdin 为 prompt → stdout 为答案；共享实现负责临时目录、清理和退出码 |
 | `headless_command` | `PANE WORKDIR OUTPUT_FILE` → 读取 stdin、将答案写入文件的命令 |
-| `default next_question_for_pane` | `PANE SCHEMA_FILE`，stdin 为 prompt → 从 pane 的进程树选择后端，转交 `next_question`，在 stdout 返回其结果 |
+| `default next_question_for_pane` | `PANE --context` → stdout 为 `fork` 或 `transcript`。`PANE SCHEMA_FILE [--fork]`，stdin 为 prompt → 从 pane 选择后端，stdout 为候选问题 JSON |
 | `next_question` | `PANE SCHEMA_FILE`，stdin 为 prompt → stdout 为候选问题 JSON；共享 headless 执行器调用后端的 `next_question_command` |
 | `next_question_command` | `PANE WORKDIR OUTPUT_FILE SCHEMA_FILE` → stdout 为带引号的命令文本。执行命令时从 stdin 读取 prompt，用禁用工具的临时会话生成候选问题，再将 JSON 写到 `OUTPUT_FILE` |
+| `next_question_fork_command` | `PANE WORKDIR OUTPUT_FILE SCHEMA_FILE PID` → stdout 为带引号的命令文本。执行命令时从 stdin 读取指令，原生临时 fork 指定进程的会话，将候选问题 JSON 写到 `OUTPUT_FILE` |
 | `session_id` | `PID PANE` → 当前会话 ID；找不到返回非零 |
 | `resume_command` | `SESSION_ID` → 恢复会话命令 |
 | `fork_command` | `PID PANE PANE_ROOT_PID` → fork 命令；Codex 在这里保留远程连接参数 |
@@ -58,7 +59,7 @@ stdout 只放结果，诊断写 stderr。`*_command` 返回命令文本，不执
 | `skills_dir` | 无 → skills 链接路径，默认 `~/.<backend>/skills` |
 
 `session_id`、`fork_command`、`last_message`、`history` 等没有通用实现，未实现时明确报不支持。
-Codex 和 Pi 已接入「下一个问题」，新增后端可以实现 `next_question_command`。Codex 从 `SCHEMA_FILE` 读取输出格式，Pi 从 prompt 读取 JSON 格式要求。生成器统一校验收到的 JSON。
+「下一个问题」优先用后端提供的 `next_question_fork_command`。Codex 通过 `codex exec fork --ephemeral` 接续当前会话。提供 `next_question_command` 的后端用近期对话摘录生成候选，Pi 从 prompt 读取 JSON 格式要求。生成器统一校验收到的 JSON。
 Codex 的 `last_message` 从当前会话日志的 `task_complete.last_agent_message` 读取最近完整回答，
 不会发送 Ctrl+O 或等待终端剪贴板确认；新回合的中途说明不会覆盖上一条完整回答。
 Gemini 支持启动、headless、hooks、TUI 状态检测、会话 ID 和历史导出；尚未实现 fork 或最近回答提取。
@@ -136,7 +137,7 @@ fork 会沿当前 `/tree` 位置复制，不会误选日志末尾的其它分支
 
 入口自动识别 pane 的后端，调用 `history`；支持 Codex、Claude、Gemini、Pi 和 DSH。Markdown 只展开会话文字，JSONL 保留工具调用、工具结果、推理及元数据等全部原始记录。输出是执行时已落盘内容的快照，正在生成但尚未写入日志的内容需稍后再次导出。
 
-Codex 复用当前会话 ID 定位，优先读取进程打开的 rollout，保留压缩之前的历史；没有打开文件时按确切会话 ID 在其 Codex 配置目录查找。Claude 复用当前会话/后台 job 的 ID，从 projects 日志中读取。找不到或匹配到多个日志、记录损坏时明确报错，不猜测“最近会话”，也不退回 tmux 屏幕抓取。远程会话的日志需要在保存日志的主机上导出。
+Codex 复用当前会话 ID 定位，优先读取进程打开的 rollout，保留该文件中压缩之前的历史。Codex 将同一会话拆成多个 rollout 时，读取当前分段；没有打开文件时，在其 Codex 配置目录按确切会话 ID 查找最新分段。Claude 复用当前会话/后台 job 的 ID，从 projects 日志中读取。找不到日志、无法唯一定位当前文件或记录损坏时明确报错。远程会话的日志需要在保存日志的主机上导出。
 
 Gemini 的原生 hook 将 `session_id`、`transcript_path` 与当前进程 PID/启动时间保存在 pane 的 `@tma_gemini_session` 中。已有窗口在下一次 hook 触发后即可使用，无需重启；尚未收到 hook 时会明确提示。新会话覆盖旧绑定，退出时清除，PID 或启动时间不匹配时报错。Markdown 按 Gemini 的消息 ID、patch、rewind 和排序记录还原当前对话，JSONL 则原样保留回退前后的所有记录。
 

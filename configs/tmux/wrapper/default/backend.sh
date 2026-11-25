@@ -64,13 +64,26 @@ tma_run_headless() (
 
 tma_default_headless() { tma_run_headless headless_command "$@"; }
 tma_default_next_question() { tma_run_headless next_question_command "$@"; }
-# PANE SCHEMA_FILE. Read the prompt on stdin and return question JSON on stdout.
+# PANE --context prints fork or transcript. PANE SCHEMA_FILE [--fork] runs the
+# chosen backend with a prompt on stdin and returns question JSON on stdout.
 tma_default_next_question_for_pane() {
-  local pane="$1" root process backend
+  local pane="$1" root process pid backend
   root="$(tmux display-message -p -t "$pane" '#{pane_pid}')" || return
   process="$(_find_ai_pid "$root")" || { echo "No supported TMA process in $pane" >&2; return 1; }
-  backend="${process##* }"
-  tma_call "${backend##*/}" next_question "$pane" "$2"
+  read -r pid backend <<<"$process"
+  backend="${backend##*/}"
+  if [[ "$2" == --context ]]; then
+    if declare -F "tma_${backend}_next_question_fork_command" >/dev/null; then
+      printf 'fork\n'
+    else
+      printf 'transcript\n'
+    fi
+  elif [[ "${3:-}" == --fork ]]; then
+    local TMA_BACKEND="$backend"
+    tma_run_headless next_question_fork_command "$pane" "$2" "$pid"
+  else
+    tma_call "$backend" next_question "$pane" "$2"
+  fi
 }
 
 tma_default_tui_state() { :; }

@@ -21,12 +21,27 @@ tma_codex_headless_command() {
 }
 # Print a command that reads the prompt from stdin and writes JSON to OUTPUT_FILE.
 tma_codex_next_question_command() {
+  local pane="$1" work="$2" output="$3" schema="$4"
+  shift 4
   printf 'export CODEXR_EXEC_SANDBOX=read-only; '
-  tma_codex_headless_command "$1" "$2" "$3" \
+  tma_codex_headless_command "$pane" "$work" "$output" "$@" \
     --ephemeral --disable shell_tool --disable plugins --disable remote_plugin \
     --disable multi_agent --disable multi_agent_v2 --disable goals \
     -c 'web_search="disabled"' -c 'mcp_servers={}' -c 'approval_policy="never"' \
-    -c 'model_reasoning_effort="low"' --output-schema "$4"
+    -c 'model_reasoning_effort="low"' --output-schema "$schema"
+}
+tma_codex_next_question_fork_command() {
+  local pid="$5" session setting codex_home="$HOME/.codex"
+  session="$(tma_codex_session_id "$pid" "$1")" || { echo "Cannot resolve Codex session for $1" >&2; return 1; }
+  if [[ -r "/proc/$pid/environ" ]]; then
+    while IFS= read -r -d '' setting; do
+      [[ "$setting" == CODEX_HOME=* ]] || continue
+      codex_home="${setting#*=}"
+      break
+    done <"/proc/$pid/environ"
+    printf 'export CODEX_HOME=%q; ' "$codex_home"
+  fi
+  tma_codex_next_question_command "$1" "$2" "$3" "$4" fork "$session"
 }
 tma_codex_session_id() { _codex_session_id_for_pid "$1"; }
 tma_codex_history() {

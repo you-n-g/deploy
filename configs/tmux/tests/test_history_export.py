@@ -52,7 +52,7 @@ while True:
         return subprocess.check_output(['tmux', '-S', self.socket] + list(args),
                                        universal_newlines=True).strip()
 
-    def start(self, backend='codex', rows=None):
+    def start(self, backend='codex', rows=None, codex_log_name=None):
         if rows is None:
             rows = [message('user', 'question before compaction'),
                     {'type': 'event_msg', 'payload': {'type': 'user_message', 'message': 'question before compaction'}},
@@ -64,12 +64,13 @@ while True:
         directory = self.root / 'logs with spaces $(literal)' if backend != 'claude' else self.config / 'projects' / 'project'
         directory.mkdir(parents=True)
         name = 'rollout-2026-11-11T00-00-00-' + SESSION + '.jsonl' if backend == 'codex' else SESSION + '.jsonl'
-        self.log = directory / name
+        self.log = directory / (codex_log_name or name)
         if backend == 'gemini':
             rows = [dict(sessionId=SESSION, projectHash='test-project', kind='main')] + rows
         self.log.write_text(''.join(json.dumps(row, ensure_ascii=False) + '\n' for row in rows))
         ready = self.root / 'ready'
-        argv = ['env', 'CLAUDE_CONFIG_DIR=' + str(self.config), 'python3', str(self.script),
+        argv = ['env', 'CLAUDE_CONFIG_DIR=' + str(self.config), 'CODEX_HOME=' + str(self.config),
+                'python3', str(self.script),
                 backend, str(self.log), str(ready), str(self.config), SESSION]
         self.pane = self.tmux('-f', '/dev/null', 'new-session', '-d', '-s', 'test', '-P', '-F', '#{pane_id}',
                               ' '.join(shlex.quote(arg) for arg in argv))
@@ -197,6 +198,37 @@ while True:
         self.assertIn('latest answer', result.stdout)
         self.assertNotIn('test_tool', result.stdout)
         self.assertIn(str(self.log.resolve()), result.stdout)
+
+    def test_codex_prefers_the_open_segment_over_the_older_rollout(self):
+        self.start(codex_log_name=f'rollout-2026-11-12T00-00-00-{SESSION}_{OTHER_SESSION}.jsonl',
+                   rows=[message('user', 'current question'), message('assistant', 'current answer')])
+        logs = self.config / 'sessions'
+        logs.mkdir(parents=True)
+        (logs / f'rollout-2026-11-11T00-00-00-{SESSION}.jsonl').write_text(
+            json.dumps(message('user', 'stale question')) + '\n')
+
+        result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('current answer', result.stdout)
+        self.assertNotIn('stale question', result.stdout)
+        self.assertEqual(self.export('jsonl').stdout, self.log.read_text())
+
+    def test_codex_without_an_open_rollout_finds_the_latest_segment_for_the_session(self):
+        self.start(codex_log_name='idle', rows=[])
+        logs = self.config / 'sessions'
+        logs.mkdir(parents=True)
+        for name, content in (
+            (f'rollout-2026-11-11T00-00-00-{SESSION}.jsonl', 'old rollout'),
+            (f'rollout-2026-11-12T00-00-00-{SESSION}_{OTHER_SESSION}.jsonl', 'latest segment'),
+            (f'rollout-2026-11-13T00-00-00-{OTHER_SESSION}_{SESSION}.jsonl', 'other session'),
+        ):
+            (logs / name).write_text(json.dumps(message('assistant', content)) + '\n')
+
+        result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('latest segment', result.stdout)
+        self.assertNotIn('old rollout', result.stdout)
+        self.assertNotIn('other session', result.stdout)
 
     def last_message(self):
         return subprocess.run(['bash', str(WRAPPER / 'dispatch.sh'), 'codex', 'last_message',
