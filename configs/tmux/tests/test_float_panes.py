@@ -85,6 +85,28 @@ class NewFloatPaneTest(unittest.TestCase):
         self.assertEqual(self.floats(), [])
         self.assertTrue(self.zoomed())
 
+    def test_above_zoom_preserves_the_active_pane_until_the_float_exits(self):
+        def active():
+            return self.tmux("display-message", "-p", "-t", "t:",
+                             "#{pane_id} #{window_zoomed_flag} #{pane_width} #{pane_height}")
+
+        before = active()
+        result = self.run_script("--above-zoom", self.base, "-d", "-x", "30", "-y", "8",
+                                 "-X", "1", "-Y", "1", "sleep 1")
+        version = re.match(r"(\d+)\.(\d+)", self.tmux("display-message", "-p", "#{version}"))
+        if version is None or tuple(map(int, version.groups())) < (3, 8):
+            self.assertEqual(result.returncode, 3)
+            self.assertEqual(self.floats(), [])
+        else:
+            self.assertEqual(result.returncode, 0)
+            self.assertEqual(self.floats(), [result.stdout.strip()])
+            self.assertEqual(active(), before)
+            deadline = time.monotonic() + 4
+            while self.floats():
+                self.assertLess(time.monotonic(), deadline, "The float did not close")
+                time.sleep(0.05)
+        self.assertEqual(active(), before)
+
     def test_zoomed_message_creates_nothing_and_shows_the_text(self):
         result = self.run_script("--zoomed-message", "hello zoom", self.base, "-d", "-x", "30",
                                  "-y", "8", "-X", "1", "-Y", "1", "sleep 5")

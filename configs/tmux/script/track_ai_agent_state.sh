@@ -62,6 +62,8 @@ set -eu
 #   turn can notify again.
 #
 # Global options:
+# - @ai_agent_user_prompt_count:
+#   Number of recognized user prompt submissions in this tmux server.
 # - @ai_agent_event_seq:
 #   Monotonic event counter incremented by emit_ai_agent_event. Watchers can use
 #   it to notice that a new running/pending event was published.
@@ -201,7 +203,7 @@ trim_spaces() {
 # ends are checked; a prompt with neither is the user typing.
 log_ai_agent_prompt() {
   local log_file log_dir ts session_name window_name target cwd
-  local first_line last_line signature rest sender from to row
+  local first_line last_line signature rest sender from to row genuine
 
   [ -n "${AI_AGENT_PROMPT:-}" ] || return 0
 
@@ -229,6 +231,14 @@ log_ai_agent_prompt() {
         ;;
     esac
   done
+
+  if [ "$sender" = "user" ]; then
+    genuine="$(printf '%s' "$AI_AGENT_PROMPT" | python3 "$SCRIPT_DIR/prompt_text.py")"
+    if [ "$genuine" = 1 ]; then
+      tmux set-option -gFq @ai_agent_user_prompt_count \
+        '#{e|+:#{?@ai_agent_user_prompt_count,#{@ai_agent_user_prompt_count},0},1}'
+    fi
+  fi
 
   log_file="${AI_AGENT_PROMPT_LOG:-$HOME/.cache/tmux-ai-prompts.jsonl}"
   log_dir="$(dirname "$log_file")"

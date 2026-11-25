@@ -9,23 +9,31 @@
 # Background popups must not disturb the view instead: with --skip-if-zoomed
 # nothing is made and the script exits 3; --zoomed-message TEXT does the same
 # but first shows TEXT on the status line for 5 s, so the news still arrives.
+# --above-zoom uses tmux 3.8's -A and skips zoomed windows on older servers.
 #
 # Remaining arguments go to `tmux new-pane` as given; the new pane id is printed.
 #
-# usage: new_float_pane.sh [--skip-if-zoomed | --zoomed-message TEXT] TARGET_PANE [new-pane args...]
+# usage: new_float_pane.sh [--above-zoom | --skip-if-zoomed | --zoomed-message TEXT] TARGET_PANE [new-pane args...]
 set -euo pipefail
 
-usage="usage: new_float_pane.sh [--skip-if-zoomed | --zoomed-message TEXT] TARGET_PANE [new-pane args...]"
+usage="usage: new_float_pane.sh [--above-zoom | --skip-if-zoomed | --zoomed-message TEXT] TARGET_PANE [new-pane args...]"
+above_zoom=0
 skip_if_zoomed=0
 zoomed_message=""
 case "${1:-}" in
+  --above-zoom) above_zoom=1; skip_if_zoomed=1; shift ;;
   --skip-if-zoomed) skip_if_zoomed=1; shift ;;
   --zoomed-message) skip_if_zoomed=1; zoomed_message="${2:?$usage}"; shift 2 ;;
 esac
 target="${1:?$usage}"
 shift
 
-if [[ "$(tmux display-message -p -t "$target" '#{window_zoomed_flag}')" == 1 ]]; then
+context="$(tmux display-message -p -t "$target" '#{window_zoomed_flag} #{version}')"
+read -r zoomed version <<< "$context"
+if (( above_zoom )) && [[ "$version" =~ ^([0-9]+)\.([0-9]+) ]] \
+    && (( BASH_REMATCH[1] > 3 || (BASH_REMATCH[1] == 3 && BASH_REMATCH[2] >= 8) )); then
+  set -- -A "$@"
+elif [[ "$zoomed" == 1 ]]; then
   if (( skip_if_zoomed )); then
     [[ -z "$zoomed_message" ]] || tmux display-message -d 5000 -t "$target" "$zoomed_message"
     exit 3

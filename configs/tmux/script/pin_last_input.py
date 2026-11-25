@@ -22,26 +22,13 @@ import termios
 import tty
 import unicodedata
 
+from prompt_text import is_genuine_user_text, normalize_prompt
+
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 TMUX_DIR = SCRIPT_DIR.parent
 DEFAULT_LOG = Path.home() / ".cache/tmux-ai-prompts.jsonl"
 
-AUTO_PREFIXES = (
-    "<task-notification>",
-    "<local-command",
-    "<system-reminder>",
-    "请关注这个 TMA：",
-    "继续watch-target",
-    "继续 watch-target",
-    "watch-target",
-    "watch target",
-    "Reply with exactly",
-)
-SKILL_BLOCK_RE = re.compile(
-    r"<skill\s+name=\"([^\"]+)\"[^>]*>.*?</skill>\s*",
-    re.DOTALL,
-)
 HISTORY_HEADER_RE = re.compile(r"^## (user|assistant|context compacted)(?: \(([^)]*)\))?\s*$")
 
 AMBER_BOLD = "\033[38;5;214;1m"
@@ -70,39 +57,6 @@ def cells(text):
             continue
         total += 2 if unicodedata.east_asian_width(ch) in "WF" else 1
     return total
-
-
-def normalize_prompt(raw):
-    text = SkillStripper.clean(raw).strip()
-    if text.startswith("[Quoted message from") and "\n\n\n" in text:
-        text = text.split("\n\n\n", 1)[1].strip()
-    return text
-
-
-class SkillStripper:
-    @staticmethod
-    def clean(raw):
-        def repl(match):
-            return "/skill:" + match.group(1) + "\n"
-        return SKILL_BLOCK_RE.sub(repl, raw or "")
-
-
-def is_genuine_user_text(text):
-    stripped = text.strip()
-    if not stripped:
-        return False
-    non_empty = [line.strip() for line in stripped.splitlines() if line.strip()]
-    if not non_empty:
-        return False
-    if any(line.startswith("⟦TMA⟧") for line in (non_empty[0], non_empty[-1])) or any(
-        line.startswith("⟦TMA⟧") for line in non_empty
-    ):
-        return False
-    if stripped.startswith(AUTO_PREFIXES):
-        return False
-    if stripped.startswith("/goal") and "你是 developer" in stripped:
-        return False
-    return True
 
 
 def iter_jsonl_reverse(path):

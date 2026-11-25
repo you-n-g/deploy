@@ -210,6 +210,24 @@ tma_example_headless_command() { printf 'cat > %q' "$3"; }
         prompts = [json.loads(line) for line in (self.root / "prompts.jsonl").read_text().splitlines()]
         self.assertEqual([row["prompt"] for row in prompts], ["wrapper migration"] * 2)
 
+    def test_prompt_count_advances_only_for_recognized_user_submissions(self):
+        tmux, pane = self.start_tmux()
+        hook = WRAPPERS / "codex/hook.sh"
+        for prompt, expected in (
+            ("Start the next implementation step.", "1"),
+            ("⟦TMA⟧ worker.0 → main.0\nFinished the analysis.", "1"),
+            ("请关注这个 TMA：它已经停下来。", "1"),
+            ("<task-notification>Job finished</task-notification>", "1"),
+            ("   ", "1"),
+            ("Please check the next test.", "2"),
+        ):
+            with self.subTest(prompt=prompt):
+                subprocess.run(
+                    ["bash", str(hook), "running", pane],
+                    input=json.dumps({"prompt": prompt}), text=True, env=self.env, check=True,
+                )
+                self.assertEqual(tmux("show-options", "-gqv", "@ai_agent_user_prompt_count"), expected)
+
     def test_legacy_hook_paths_still_serve_sessions_with_cached_commands(self):
         tmux, pane = self.start_tmux()
         payload = json.dumps(dict(hook_event_name="BeforeAgent", prompt="cached hook",

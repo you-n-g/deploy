@@ -108,6 +108,7 @@ decorate_window_status window-status-current-format colour239 colour90 '#[fg=col
 
 status_right="${status_right}#[fg=green]#(${SCRIPT_DIR}/print_resource_status.sh)#[default]"
 status_right="${status_right} #[fg=yellow]#(df -h ${mount_path} 2>/dev/null | awk 'NR==2 {print \"${display_path} \" \$5 \" \" \$4}')#[default]"
+status_right="${status_right}"'#{E:@pomodoro-status-segment}'
 tmux set-option -g status-right "$status_right"
 
 global_status="#[fg=cyan]#(${SCRIPT_DIR}/print_ai_status.sh)#[default]"
