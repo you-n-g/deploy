@@ -163,6 +163,17 @@ SETTINGS = (
             "With native fork off, use a recent transcript. Press Space to toggle either setting."
         ),
     ),
+    Setting(
+        tab="bottom-float-split",
+        title="Bottom previews",
+        option="@tma_bottom_float_left_percent",
+        choices=tuple((str(left), f"{left}% left / {100 - left}% right")
+                      for left in (50, 55, 60, 65, 70, 45, 40, 35, 30)),
+        help=(
+            "Split the available width between the next-question preview on the left "
+            "and English correction on the right. Applies when the previews open."
+        ),
+    ),
 )
 
 

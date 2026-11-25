@@ -221,6 +221,7 @@ class FloatPositionTest(unittest.TestCase):
     def test_next_question_preview_waits_for_input_in_its_window(self):
         self.tmux("respawn-pane", "-k", "-t", self.base, "/bin/sh")
         self.tmux("set-option", "-g", "@tma_next_question_enabled", "on")
+        self.tmux("set-option", "-g", "@tma_bottom_float_left_percent", "55")
         for option, value in {
             "@ai_agent_running": "0",
             "@tma_next_question_turn": "12-34",
@@ -230,7 +231,7 @@ class FloatPositionTest(unittest.TestCase):
             self.tmux("set-option", "-p", "-t", self.base, option, value)
         correction = subprocess.check_output(
             [str(TMUX_DIR / "script/new_float_pane.sh"), self.base, "-d",
-             "-x", "50", "-y", "8", "-X", "69", "-Y", "31", "sleep 600"],
+             "-x", "53", "-y", "8", "-X", "66", "-Y", "32", "sleep 600"],
             env=self.env, text=True,
         ).strip()
         self.tmux("set-option", "-p", "-t", correction, "@english_correction", "1")
@@ -256,8 +257,9 @@ class FloatPositionTest(unittest.TestCase):
         self.wait_for(lambda: "接下来怎么验证？" in self.tmux("capture-pane", "-p", "-t", floating))
         left, top, width, height = geometry(floating)
         self.assertEqual(left, 2)
-        self.assertEqual(top + height, 38)
-        self.assertLess(left + width, geometry(correction)[0] - 1)
+        self.assertEqual(width, 62)
+        self.assertEqual(top + height, 39)
+        self.assertEqual(geometry(correction)[0] - (left + width), 3)
         self.tmux("resize-pane", "-t", correction, "-x", "112", "-y", "10", ";",
                   "move-pane", "-t", correction, "-X", "7", "-Y", "29")
         correction_top = geometry(correction)[1]

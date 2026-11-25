@@ -13,7 +13,8 @@ import unicodedata
 
 HERE = Path(__file__).resolve()
 STATE = "#{@tma_next_question_turn} #{@tma_next_question_enabled} #{@tma_next_question_status} #{@ai_agent_running} #{window_zoomed_flag}"
-LAYOUT = "#{window_width} #{window_height}\t#{P:#{?@english_correction,#{pane_left} #{pane_top}|,}}"
+LAYOUT = ("#{window_width} #{window_height}\t#{@tma_bottom_float_left_percent}\t"
+          "#{P:#{?@english_correction,#{pane_left} #{pane_top}|,}}")
 VIEWERS = "#{client_name}\t#{window_id}\t#{client_activity}\t#{client_readonly}\t#{client_control_mode}"
 
 
@@ -27,39 +28,41 @@ def question_preview(pane, turn):
     state, _, details = row.partition("\t")
     if state != f"{turn} on ready 0 0":
         return
-    window, dimensions, corrections, payload = details.split("\t", 3)
+    window, dimensions, left_percent, corrections, payload = details.split("\t", 4)
     questions = json.loads(payload)["questions"]
     lines = ["下一个问题  ·  Ctrl+G"]
     for index, question in enumerate(questions, 1):
         plain = "".join(char if char.isprintable() else " " for char in question)
         lines.append(f"{index}. {plain}")
-    return window, (dimensions, corrections), lines
+    return window, (dimensions, left_percent, corrections), lines
 
 
 def preview_rect(layout, lines):
-    dimensions, corrections = layout
+    dimensions, left_percent, corrections = layout
     columns, rows = map(int, dimensions.split())
-    half_width = columns // 2 - 1
-    regions = [(half_width, rows - 1)]
+    percent = int(left_percent or 50)
+    if not 1 <= percent <= 99:
+        raise ValueError("@tma_bottom_float_left_percent must be between 1 and 99")
+    # One column at each outer edge and one between the two previews.
+    left_width = (columns - 3) * percent // 100
+    regions = [(left_width, rows)]
     if corrections:
         edges = [tuple(map(int, edge.split())) for edge in corrections.rstrip("|").split("|")]
         # tmux reports the content origin. Leave a column between borders.
-        regions = [(min(half_width, min(left for left, _ in edges) - 3), rows - 1),
-                   (half_width, min(top for _, top in edges) - 2)]
+        regions = [(min(left_width, min(left for left, _ in edges) - 3), rows),
+                   (columns - 2, min(top for _, top in edges) - 2)]
     widths = [
         sum(0 if unicodedata.combining(c) else 2 if unicodedata.east_asian_width(c) in "WF" else 1
             for c in line)
         for line in lines
     ]
-    for max_width, bottom in regions:
-        if max_width < 22:
+    for width, bottom in regions:
+        if width < 22:
             continue
-        preferred = min(max_width, max(44, columns * 45 // 100))
-        for width in (preferred, max_width):
-            inner = width - 3
-            height = 2 + sum((cells + inner - 1) // inner for cells in widths)
-            if height < bottom:
-                return width, height, 1, bottom - height
+        inner = width - 3
+        height = 2 + sum((cells + inner - 1) // inner for cells in widths)
+        if height < bottom:
+            return width, height, 1, bottom - height
 
 
 def show(pane, turn):

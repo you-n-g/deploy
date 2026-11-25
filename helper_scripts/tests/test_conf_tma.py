@@ -50,6 +50,12 @@ class ConfTmaTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(shown["ai-tool"], "codex")
         self.assertEqual(shown["lm-progress"], "off")
         self.assertEqual(shown["next-question-fork"], "on")
+        self.assertEqual(shown["bottom-float-split"], "50")
+
+        result = self.cli("--set", "bottom-float-split", "45")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "bottom-float-split\t45")
+        self.assertEqual(self.tmux("show-option", "-gqv", "@tma_bottom_float_left_percent"), "45")
 
         result = self.cli("--set", "next-question-fork", "off")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -97,7 +103,8 @@ class ConfTmaTests(unittest.IsolatedAsyncioTestCase):
             async with app.run_test(size=(120, 45)) as pilot:
                 self.assertEqual(
                     [s.tab for s in conf.SETTINGS],
-                    ["preview-width", "tma-count", "orchestrator", "ai-tool", "lm-progress", "next-question"],
+                    ["preview-width", "tma-count", "orchestrator", "ai-tool", "lm-progress",
+                     "next-question", "bottom-float-split"],
                 )
                 options = app.query_one("#preview-width-choices", OptionList)
                 self.assertEqual(options.get_option_at_index(options.highlighted).id, "full")
@@ -135,6 +142,13 @@ class ConfTmaTests(unittest.IsolatedAsyncioTestCase):
                 await pilot.press("down", "space")
                 self.assertEqual(self.tmux("show-option", "-gqv", "@tma_next_question_fork"), "off")
                 self.assertEqual(question_switches.selected, ["next-question"])
+
+                await pilot.press("7")
+                self.assertEqual(app.query_one(TabbedContent).active, "bottom-float-split")
+                ratio = app.query_one("#bottom-float-split-choices", OptionList)
+                self.assertEqual(ratio.get_option_at_index(ratio.highlighted).id, "50")
+                await pilot.press("down", "enter")
+                self.assertEqual(self.tmux("show-option", "-gqv", "@tma_bottom_float_left_percent"), "55")
 
 
 if __name__ == "__main__":

@@ -93,7 +93,7 @@ python3 -m unittest discover -s configs/tmux/tests -v
 
 左下角当前 TMA 旁的灰蓝 `?` 表示「下一个问题」已启用，黄色 `…` 表示正在猜测，绿色 `?` 表示可以打开 `Ctrl+G` 查看，红色 `!` 表示生成失败。关闭功能时隐藏标记。
 
-候选生成后，预览浮在窗口左下角，覆盖输入区的空白处。窗口太窄时，预览会移到英文纠错浮窗上方。回到该窗口后，下一次输入会关闭预览，候选仍可在 `Ctrl+G` 中选用。
+候选预览在左下角，英文纠错在右下角。并排显示时两边贴齐可用区域底边，默认平分宽度，中间留一列。进入 `conf-tma` 的 **Bottom previews** 页（`7`）可调整比例。`conf-tma --set bottom-float-split 55` 把左侧调到 55%，右侧使用其余宽度。英文纠错按内容增加高度。两边并排放不下时，候选预览移到纠错上方。回到该窗口后，下一次输入会关闭预览，候选仍可在 `Ctrl+G` 中选用。
 
 tmux 3.7b 有个 bug：在 zoom 状态的 window 里用 `new-pane` 建的 floating pane，之后无论是进程退出、`kill-pane`，还是取消 zoom 后再关闭，server 都会在 `layout_destroy_cell` 里段错误退出，所有 session 一起没了。先建浮窗再 zoom 不会触发。
 
