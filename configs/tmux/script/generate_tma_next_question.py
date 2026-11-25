@@ -121,6 +121,8 @@ def generate(pane, turn):
         result = {"state": "ready", "questions": questions}
     except NextQuestionUnavailable as error:
         result = {"state": "unavailable", "message": str(error)}
+    except subprocess.TimeoutExpired as error:
+        result = {"state": "error", "message": f"生成候选超时（{error.timeout:g} 秒）"}
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         message = getattr(error, "stderr", None) or str(error)
         result = {"state": "error", "message": " ".join(message.split())[-240:]}

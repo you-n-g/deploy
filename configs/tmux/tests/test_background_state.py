@@ -1,12 +1,16 @@
 """Stop with a watch-target wakeup preserves unread, on a private tmux server."""
 
+import json
 import os
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import Mock, patch
 
 
 TMUX_DIR = Path(__file__).resolve().parents[1]
@@ -142,6 +146,23 @@ esac
         self.tmux("set-option", "-g", "@tma_next_question_enabled", "off")
         self.track()
         self.assertEqual(self.tmux("show-option", "-pqv", "-t", self.pane, "@tma_next_question_turn"), "")
+
+    def test_next_question_timeout_publishes_error(self):
+        turn = "123-456"
+        self.option("@ai_agent_running", "0")
+        self.option("@tma_next_question_turn", turn)
+        self.option("@tma_next_question_status", "working")
+        generate = runpy.run_path(str(TMUX_DIR / "script/generate_tma_next_question.py"))["generate"]
+        timeout = subprocess.TimeoutExpired("codex exec fork", 120, stderr=b"Loading native session\n")
+        with patch.dict(os.environ, {"TMUX": self.env["TMUX"]}), patch.dict(generate.__globals__, {
+            "DISPATCH": [sys.executable, "-c", "print('fork')"],
+            "ask": Mock(side_effect=timeout),
+        }):
+            generate(self.pane, turn)
+
+        self.assertEqual(self.tmux("show-option", "-pqv", "-t", self.pane, "@tma_next_question_status"), "error")
+        data = json.loads(self.tmux("show-option", "-pqv", "-t", self.pane, "@tma_next_question"))
+        self.assertEqual(data, {"state": "error", "message": "生成候选超时（120 秒）"})
 
 
 if __name__ == "__main__":
