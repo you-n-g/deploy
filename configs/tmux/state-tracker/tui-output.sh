@@ -31,110 +31,94 @@ else
 fi
 
 capture_recent_output() {
-  local recent
+  local text
 
-  recent="$(tmux capture-pane -p -t "$pane_id" -S -80 | sed '/^[[:space:]]*$/d' | tail -n 20)"
-  printf '%s\n' "$recent"
+  text="$(tmux capture-pane -p -t "$pane_id" -S -80 | sed '/^[[:space:]]*$/d' | tail -n 20)"
+  printf '%s\n' "$text"
 }
 
-# How long this pane has been quiet. Two independent measures, because neither
-# is right in every layout:
-#
-# - window-activity: tmux's own clock. Cheap and stateless, but it lives on the
-#   window, so in a split every pane reads whatever the busiest sibling did
-#   last. A pane that died next to a live one never looks quiet.
-# - pane-output: this pane's screen content, diffed by this process once per
-#   loop. Genuinely per-pane, at the cost of carrying state across iterations.
-#   tmux has no #{pane_activity}, so there is no stateless way to get this.
-#
-# TODO NOTE (pane activity): replace screen diffing with a native per-pane
-# activity clock when tmux exposes one. Its current window clock mixes sibling
-# output; this limitation belongs to tmux, not the coding agent. QUIET_SOURCE
-# selects the measure maybe_mark_stale_running_idle consults.
-QUIET_SOURCE="${TMUX_AI_STATE_TRACKER_QUIET_SOURCE:-pane-output}"
-
-pane_output_snapshot=""
+# Track text changes in this pane. A split window's activity clock also
+# advances when a sibling prints output.
+# TODO NOTE (pane activity): use a native per-pane timestamp when available.
+last_captured_text=""
 pane_output_changed_at="$SECONDS"
 
-note_pane_output() {
-  local recent="$1"
+# Choose a state change using the pane's current state and cached screen evidence.
+#
+# Inputs
+# - Globals pane_id, activity, active_backend — the pane resolved from TARGET,
+#   the window activity in Unix seconds from read_pane, and the detected backend.
+# - Global running — the current foreground flag from read_pane.
+# - Global CAPTURE_EVERY — periodic capture interval in seconds (default 30).
+# - Environment TMUX_AI_STATE_TRACKER_RUNNING_IDLE_AFTER — minimum seconds
+#   of unchanged pane text before checking for a missed end (default 10).
+# - Bash SECONDS and EPOCHSECONDS — elapsed and Unix seconds. Older Bash uses
+#   date +%s for the Unix timestamp.
+# - Globals below — the capture and detection caches carried across ticks.
+#
+# Outputs
+# - Globals captured_at, captured_activity — the capture completion time in Bash
+#   SECONDS and the window activity it covers. An empty captured_activity
+#   schedules a recapture on the next tick.
+# - Globals last_captured_text, pane_output_changed_at — up to 20 nonblank lines
+#   from the last capture and when they last changed, in Bash SECONDS.
+# - Global detected_backend — the backend used to analyze last_captured_text.
+# - Globals running_hint, foreground_marker — the backend's start hint (empty
+#   or running with an optional tab-separated source) and the cached foreground
+#   check (1 or 0, empty until checked). Changes in text or backend recompute
+#   the hint and clear the check.
+# - Global desired_state — empty to keep the current state, or running/idle
+#   with a tab-separated source when available.
+# - STDERR and exit 1 — the backend returned an unsupported state hint.
+choose_desired_state() {
+  local captured_text text_changed=0 idle_after
 
-  [ "$recent" != "$pane_output_snapshot" ] || return 0
-  pane_output_snapshot="$recent"
-  pane_output_changed_at="$SECONDS"
-}
-
-# TODO NOTE (turn liveness): prefer a structured active-turn state over footer
-# text. Our hook-derived state can miss termination, while output silence also
-# occurs during live API stalls (up to 69s in 2acdf66). Retire this proxy once
-# native state reliably distinguishes active, cancelled and failed turns.
-# The interrupt footer stays during live stalls and disappears on ESC.
-has_foreground_working_marker() {
-  tma_call "$active_backend" foreground_busy "$1"
-}
-
-detect_tui_state() {
-  # Backend detectors supplement gaps in native hooks. They do not infer idle
-  # from arbitrary screen text; stale-running repair below handles interrupts.
-  tma_call "$active_backend" tui_state "$1"
-}
-
-ensure_state() {
-  local desired_state source
-  IFS=$'\t' read -r desired_state source <<<"$1"
-  case "$desired_state" in
-    running)
-      if [[ "$running" != 1 ]]; then
-        AI_AGENT_STATE_SOURCE="$source" "$TRACK_SCRIPT" running "$pane_id"
-      fi
-      ;;
-    *) echo "Unsupported backend TUI state: $desired_state" >&2; return 1 ;;
-  esac
-}
-
-# The state as of the last read_pane.
-current_ai_state() {
-  if [[ -n "$pending" ]]; then
-    ai_state=pending
-  elif [[ "$running" == "1" || "$background" == "1" ]]; then
-    ai_state=busy
-  else
-    ai_state=idle
+  desired_state=""
+  # Window activity can come from a sibling pane. Also capture periodically.
+  if [[ "$activity" != "$captured_activity" ]] || (( SECONDS - captured_at >= CAPTURE_EVERY )); then
+    # Compare the clock before capturing. Say tmux reports activity in second
+    # 05, we capture frame A at 05.200, then the pane repaints to B at 05.800.
+    # tmux still reports 05. Marking 05 as covered would make the next tick
+    # reuse A, potentially until the periodic capture. Leave captured_activity
+    # empty in this case so the next tick captures again even if activity is 05.
+    if (( ${EPOCHSECONDS:-$(date +%s)} > activity )); then
+      captured_activity="$activity"
+    else
+      captured_activity=""
+    fi
+    captured_text="$(capture_recent_output)"
+    if [[ "$captured_text" != "$last_captured_text" ]]; then
+      last_captured_text="$captured_text"
+      pane_output_changed_at="$SECONDS"
+      text_changed=1
+    fi
+    captured_at=$SECONDS
   fi
-}
 
-emit_busy_to_idle() {
-  local previous_state="$1"
-  local current_state="$2"
-
-  if [[ "$previous_state" == "busy" && "$current_state" == "idle" ]]; then
-    # this signal is designed to be emitted to orchestrator.
-    AI_AGENT_STATE_SOURCE="tui-output:busy-to-idle" "$TRACK_SCRIPT" idle "$pane_id"
+  if (( text_changed )) || [[ "$active_backend" != "$detected_backend" ]]; then
+    running_hint="$(tma_call "$active_backend" tui_state "$last_captured_text")"
+    case "$running_hint" in
+      ""|running|running$'\t'*) ;;
+      *) printf 'Unsupported backend TUI state: %s\n' "$running_hint" >&2; exit 1 ;;
+    esac
+    detected_backend="$active_backend"
+    foreground_marker=""
   fi
-}
 
-# TODO NOTE (turn termination): prefer native Interrupt/Stop/error events.
-# Observed ESC and API-error exits skipped Stop and left running set (2acdf66).
-# Codex 0.167.1 exposes Interrupt, but our hooks do not wire it yet. Verify its
-# cancellation coverage and a terminal event for API failures, then retire the
-# quiet-time + missing-footer heuristic for those paths.
-# Side-effect detector: mark a stale running pane idle when the timeout matches.
-# It always returns 0 so the main loop can run other independent detectors.
-maybe_mark_stale_running_idle() {
-  local recent="$1"
-  local idle_after quiet_seconds
+  # Recover a missed start when the pane is still marked non-running.
+  if [[ "$running" != 1 ]]; then
+    desired_state="$running_hint"
+    return 0
+  fi
 
-  [[ "$running" == "1" ]] || return 0
+  # Recover a missed end after the running pane has been quiet long enough.
+  # TODO NOTE (turn termination): prefer native Interrupt/Stop/error events.
+  # Observed ESC and API-error exits skipped Stop and left running set (2acdf66).
+  # Codex 0.167.1 exposes Interrupt, but our hooks do not wire it yet. Verify its
+  # cancellation coverage and a terminal event for API failures, then retire the
+  # quiet-time + missing-footer heuristic for those paths.
   idle_after="${TMUX_AI_STATE_TRACKER_RUNNING_IDLE_AFTER:-10}"
-  case "$QUIET_SOURCE" in
-    pane-output) quiet_seconds=$((SECONDS - pane_output_changed_at)) ;;
-    window-activity) quiet_seconds=$((${EPOCHSECONDS:-$(date +%s)} - activity)) ;;
-    *)
-      printf 'unknown TMUX_AI_STATE_TRACKER_QUIET_SOURCE: %s\n' "$QUIET_SOURCE" >&2
-      exit 1
-      ;;
-  esac
-  (( quiet_seconds >= idle_after )) || return 0
+  (( SECONDS - pane_output_changed_at >= idle_after )) || return 0
 
   # Silence alone is not evidence of an ended turn. During the model phase the
   # TUI only repaints when tokens arrive, so a stalled API stream freezes the
@@ -143,7 +127,7 @@ maybe_mark_stale_running_idle() {
   # all of it, so requiring its absence is what separates a stalled live turn
   # from a dead one.
   if [[ -z "$foreground_marker" ]]; then
-    if has_foreground_working_marker "$recent"; then
+    if tma_call "$active_backend" foreground_busy "$last_captured_text"; then
       foreground_marker=1
     else
       foreground_marker=0
@@ -153,8 +137,26 @@ maybe_mark_stale_running_idle() {
 
   # This covers Codex interrupt paths such as ESC, where the foreground turn is
   # cancelled in the TUI but the normal Stop hook does not fire.
-  AI_AGENT_STATE_SOURCE="tui-output:stale-running-idle" "$TRACK_SCRIPT" idle "$pane_id"
-  # Leave loop state untouched; the main loop recomputes it after detectors run.
+  desired_state=$'idle\ttui-output:stale-running-idle'
+}
+
+# Report an observed transition to idle and remember the state for the next tick.
+report_observed_idle_transition() {
+  local current_state
+
+  if [[ -n "$pending" ]]; then
+    current_state=pending
+  elif [[ "$running" == "1" || "$background" == "1" ]]; then
+    current_state=busy
+  else
+    current_state=idle
+  fi
+
+  if [[ "$last_ai_state" == "busy" && "$current_state" == "idle" ]]; then
+    # Notify the orchestrator through the shared state writer.
+    AI_AGENT_STATE_SOURCE="tui-output:busy-to-idle" "$TRACK_SCRIPT" idle "$pane_id"
+  fi
+  last_ai_state="$current_state"
 }
 
 select_active_backend() {
@@ -203,49 +205,21 @@ read_pane() {
 
 wait_for_ai_proc || exit 0
 read_pane || exit 0
-current_ai_state
-last_ai_state="$ai_state"
-# capture-pane only when the window has had output since the last capture
-# (#{window_activity}; a split sibling's output costs an extra capture, never
-# a missed one), and at least every CAPTURE_EVERY seconds regardless.
+last_ai_state=""
+report_observed_idle_transition
 CAPTURE_EVERY="${TMUX_AI_STATE_TRACKER_CAPTURE_EVERY:-30}"
 captured_activity=""
 captured_at=0
-recent=""
-detected_screen=""
 detected_backend=""
-desired_state=""
+running_hint=""
 foreground_marker=""
 
 while read_pane && select_active_backend "$pane_pid"; do
-  current_ai_state
-  emit_busy_to_idle "$last_ai_state" "$ai_state"
-  last_ai_state="$ai_state"
-  if [[ "$activity" != "$captured_activity" ]] || (( SECONDS - captured_at >= CAPTURE_EVERY )); then
-    capture_started_at="${EPOCHSECONDS:-$(date +%s)}"
-    recent="$(capture_recent_output)"
-    note_pane_output "$recent"
-    # #{window_activity} has one-second resolution: a capture started during the
-    # activity second can precede a footer repaint later in that same second.
-    # Leave captured_activity unsettled so the next tick captures the final frame.
-    if (( capture_started_at > activity )); then
-      captured_activity="$activity"
-    else
-      captured_activity=""
-    fi
-    captured_at=$SECONDS
-  fi
-  # A new state flag can require applying the same result again. Only the
-  # backend and captured text affect the screen detector itself.
-  if [[ "$recent" != "$detected_screen" || "$active_backend" != "$detected_backend" ]]; then
-    desired_state="$(detect_tui_state "$recent")"
-    detected_screen="$recent"
-    detected_backend="$active_backend"
-    foreground_marker=""
-  fi
+  report_observed_idle_transition
+  choose_desired_state
   if [[ -n "$desired_state" ]]; then
-    ensure_state "$desired_state"
+    IFS=$'\t' read -r next_state state_source <<<"$desired_state"
+    AI_AGENT_STATE_SOURCE="$state_source" "$TRACK_SCRIPT" "$next_state" "$pane_id"
   fi
-  maybe_mark_stale_running_idle "$recent"
   sleep "${TMUX_AI_STATE_TRACKER_INTERVAL:-1}"
 done
