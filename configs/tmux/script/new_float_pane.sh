@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The one place that creates floating panes: every script calls this instead of
-# `tmux new-pane` (tests/test_float_panes.py rejects a direct call elsewhere).
+# Shared entry point for scripts that create floating panes. Native tmux
+# bindings use new_float_pane.conf for a full-window float.
 #
 # tmux 3.7b segfaults when a floating pane made in a zoomed window closes, by
 # its process exiting, kill-pane, or after the window is unzoomed; the whole

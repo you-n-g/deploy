@@ -12,7 +12,7 @@ from typing import Dict, List, Optional, Set, Tuple
 WRAPPER_DIR = Path(os.environ.get("TMA_WRAPPER_ROOT") or Path(__file__).resolve().parents[1] / "wrapper")
 sys.path.insert(0, str(WRAPPER_DIR / "default"))
 
-FIELD_SEP = "\t"
+FIELD_SEP = "\x1f"
 # Everything after a line that is exactly this is free-form note text, kept
 # verbatim -- including lines that start with '#', which are comments anywhere
 # above it. The note travels with the sequence: it lives in NOTE_OPTION while
@@ -37,6 +37,9 @@ PANE_FORMAT = FIELD_SEP.join(
         "#{@ai_agent_pending}",
         "#{@ai_agent_done}",
         "#{@ai_agent_woke}",
+        "#{pane_pid}",
+        "#{@tma_switch_name}",
+        "#{@tma_pi_session}",
         "#{@ai_agent_attribute}",
     ]
 )
@@ -62,7 +65,10 @@ def read_note() -> str:
 def active_note() -> str:
     """The active sequence's note. An empty option falls back to the disk copy:
     after a tmux crash the option is gone but the copy still holds the note."""
-    note = read_note()
+    return note_with_backup(read_note())
+
+
+def note_with_backup(note: str) -> str:
     if not note and NOTE_BACKUP.exists():
         note = NOTE_BACKUP.read_text().strip("\n")
     return note
@@ -151,11 +157,14 @@ def pending_reason(pending: str) -> str:
 
 
 def load_panes() -> Dict[str, Dict[str, str]]:
+    return parse_panes(tmux_output("list-panes", "-a", "-F", PANE_FORMAT))
+
+
+def parse_panes(output: str) -> Dict[str, Dict[str, str]]:
     rows: Dict[str, Dict[str, str]] = {}
-    output = tmux_output("list-panes", "-a", "-F", PANE_FORMAT)
     for line in output.splitlines():
-        parts = line.split(FIELD_SEP, 12)
-        if len(parts) != 13 or not parts[0]:
+        parts = line.split(FIELD_SEP, 15)
+        if len(parts) != 16 or not parts[0]:
             continue
         (
             pane_id,
@@ -170,6 +179,9 @@ def load_panes() -> Dict[str, Dict[str, str]]:
             pending,
             done,
             woke,
+            pid,
+            retained_name,
+            pi_session,
             attribute,
         ) = parts
         rows[pane_id] = {
@@ -185,20 +197,28 @@ def load_panes() -> Dict[str, Dict[str, str]]:
             "pending": pending,
             "done": done,
             "woke": woke,
+            "pid": pid,
+            "retained_name": retained_name,
+            "pi_session": pi_session,
             "attribute": attribute,
         }
     return rows
 
 
-def load_session_names(pane_ids: List[str]) -> Dict[str, str]:
+def load_session_names(pane_ids: List[str], panes: Dict[str, Dict[str, str]]) -> Dict[str, str]:
     if not pane_ids:
         return {}
 
     # Only rendering needs this lookup. Reuse the resolver in this process so
     # opening the editor does not have to start another shell and interpreter.
-    from session_names import sanitize, session_names
+    from session_names import PaneMetadata, sanitize, session_names
 
-    return {pane_id: sanitize(name) for pane_id, name in session_names(pane_ids).items()}
+    metadata = {}
+    for pane_id in pane_ids:
+        row = panes[pane_id]
+        metadata[pane_id] = PaneMetadata(
+            int(row["pid"]), row["window_name"], row["retained_name"], row["pi_session"])
+    return {pane_id: sanitize(name) for pane_id, name in session_names(pane_ids, metadata).items()}
 
 
 def resolve_pane(target: str, panes: Dict[str, Dict[str, str]]) -> str:
@@ -247,12 +267,12 @@ def write_edit_file(
 ) -> None:
     if panes is None:
         panes = load_panes()
-    session_names = load_session_names(ranked.split())
-    rows: List[Dict[str, str]] = []
-    for pane in ranked.split():
+    pane_ids = ranked.split()
+    for pane in pane_ids:
         if pane not in panes:
             raise SystemExit(f"pane missing from current pane list: {pane}")
-        rows.append(edit_row(panes[pane], session_names.get(pane, "")))
+    session_names = load_session_names(pane_ids, panes)
+    rows = [edit_row(panes[pane], session_names[pane]) for pane in pane_ids]
 
     pane_width = max((display_width(row["pane_id"]) for row in rows), default=0)
     target_width = max((display_width(row["target"]) for row in rows), default=0)
@@ -296,14 +316,27 @@ def write_edit_file(
             file.write(note.strip("\n") + "\n")
 
 
+def editor_snapshot() -> Tuple[Dict[str, Dict[str, str]], str, str]:
+    # Preserve multiline values, including an empty option that prints nothing.
+    boundary = "sequence-editor-" + os.urandom(16).hex()
+    output = tmux_output(
+        "list-panes", "-a", "-F", PANE_FORMAT, ";",
+        "display-message", "-p", boundary, ";",
+        "show-option", "-gqv", RANKED_OPTION, ";",
+        "display-message", "-p", boundary, ";",
+        "show-option", "-gqv", NOTE_OPTION,
+    )
+    rows, ranked, note = output.split(boundary + "\n", 2)
+    return parse_panes(rows), ranked.strip(), note_with_backup(note.strip("\n"))
+
+
 def prepare_editor(output_path: str, focus_target: str) -> Tuple[str, int, str]:
     """Normalize, render and locate the cursor with one pane snapshot."""
-    panes = load_panes()
-    raw = tmux_output("show-option", "-gqv", RANKED_OPTION).strip()
+    panes, raw, note = editor_snapshot()
     ranked = normalize_sequence(raw, panes)
     if ranked != raw:
         tmux_run("set-option", "-gq", RANKED_OPTION, ranked)
-    write_edit_file(ranked, output_path, active_note(), panes)
+    write_edit_file(ranked, output_path, note, panes)
 
     ordered = ranked.split()
     focus_pane = resolve_pane(focus_target, panes) if focus_target else ""

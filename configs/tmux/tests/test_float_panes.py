@@ -1,5 +1,4 @@
-"""Floating panes go through script/new_float_pane.sh, which keeps tmux 3.7b's
-zoomed-window crash away. Runs a private tmux server, not the user's."""
+"""Check the shared floating-pane entry points and zoom behavior on a private tmux server."""
 
 import os
 from pathlib import Path
@@ -13,16 +12,17 @@ import unittest
 TMUX_DIR = Path(__file__).resolve().parents[1]
 REPO = TMUX_DIR.parents[1]
 SCRIPT = str(TMUX_DIR / "script/new_float_pane.sh")
+NATIVE_CONFIG = TMUX_DIR / "script/new_float_pane.conf"
 NEW_PANE = re.compile(r"\bnew-pane\b")
 
 
 class NoDirectNewPaneTest(unittest.TestCase):
-    def test_only_the_helper_calls_new_pane(self):
+    def test_only_shared_entry_points_create_floating_panes(self):
         offenders = []
         for top in ("configs", "helper_scripts"):
             for path in (REPO / top).rglob("*"):
                 if not path.is_file() or path.suffix == ".md" or "tests" in path.parts \
-                        or path == Path(SCRIPT):
+                        or path in (Path(SCRIPT), NATIVE_CONFIG):
                     continue
                 try:
                     text = path.read_text()
@@ -34,7 +34,7 @@ class NoDirectNewPaneTest(unittest.TestCase):
                         continue
                     if NEW_PANE.search(code):
                         offenders.append(f"{path.relative_to(REPO)}:{number}: {code}")
-        self.assertEqual(offenders, [], "create floating panes with script/new_float_pane.sh")
+        self.assertEqual(offenders, [], "use the shared floating pane script or native tmux template")
 
 
 class NewFloatPaneTest(unittest.TestCase):

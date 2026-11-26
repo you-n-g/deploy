@@ -97,7 +97,7 @@ python3 -m unittest discover -s configs/tmux/tests -v
 
 tmux 3.7b 有个 bug：在 zoom 状态的 window 里用 `new-pane` 建的 floating pane，之后无论是进程退出、`kill-pane`，还是取消 zoom 后再关闭，server 都会在 `layout_destroy_cell` 里段错误退出，所有 session 一起没了。先建浮窗再 zoom 不会触发。
 
-所有浮窗都经 `script/new_float_pane.sh` 创建（`tests/test_float_panes.py` 会检查调用入口）。默认先取消 zoom 再创建。`--skip-if-zoomed` 在 zoom 时返回退出码 3，`--zoomed-message TEXT` 还会在状态栏显示 TEXT 5 秒。`--above-zoom` 在 tmux 3.8 起用 `-A` 把浮窗叠在 zoom pane 上，旧版本遇到 zoom 时返回退出码 3。
+脚本通过 `script/new_float_pane.sh` 创建浮窗，序列编辑器的原生绑定通过 `script/new_float_pane.conf` 创建全窗口浮窗。两者默认先取消 zoom 再创建。`--skip-if-zoomed` 在 zoom 时返回退出码 3，`--zoomed-message TEXT` 还会在状态栏显示 TEXT 5 秒。`--above-zoom` 在 tmux 3.8 起用 `-A` 把浮窗叠在 zoom pane 上，旧版本遇到 zoom 时返回退出码 3。
 
 另一个坑：window 处于 zoom 时，tmux 把浮窗的 `#{pane_floating_flag}` 报成 0。按这个标志区分浮窗和分屏的地方（如 `prefix + j → f / V / S`、`float_position.py`）都先取消 zoom 再判断。
 

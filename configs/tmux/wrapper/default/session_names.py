@@ -6,7 +6,7 @@ import subprocess
 import sys
 from collections import defaultdict, deque
 from pathlib import Path
-from typing import DefaultDict, Dict, Iterable, List, Optional, Tuple
+from typing import DefaultDict, Dict, Iterable, List, NamedTuple, Optional, Tuple
 
 from pane_processes import agent_name
 
@@ -15,6 +15,13 @@ SESSION_ID_RE = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12
 DSH_LOCK_RE = re.compile(r"/sessions/[^/]+/([0-9a-fA-F-]{36})/session\.lock$")
 DSH_TITLE_MAX = 80
 Process = Tuple[int, str, str]
+
+
+class PaneMetadata(NamedTuple):
+    pid: int
+    window_name: str
+    retained_name: str
+    pi_session: str
 
 
 def read_process(pid: int) -> Optional[Process]:
@@ -258,8 +265,18 @@ def window_names(pane_ids: Iterable[str]) -> Dict[str, Tuple[str, str]]:
     return names
 
 
-def session_names(pane_ids: List[str]) -> Dict[str, str]:
-    roots = pane_roots(pane_ids)
+def session_names(
+    pane_ids: List[str], pane_metadata: Optional[Dict[str, PaneMetadata]] = None,
+) -> Dict[str, str]:
+    if pane_metadata is None:
+        roots = pane_roots(pane_ids)
+        pane_names = window_names(pane_ids)
+    else:
+        roots = {pane_id: pane_metadata[pane_id].pid for pane_id in pane_ids}
+        pane_names = {
+            pane_id: (clean_name(pane_metadata[pane_id].window_name), pane_metadata[pane_id].retained_name)
+            for pane_id in pane_ids
+        }
     processes, children = process_snapshot(roots.values())
     agents = {
         pane_id: ai_process(pane_pid, processes, children)
@@ -268,10 +285,9 @@ def session_names(pane_ids: List[str]) -> Dict[str, str]:
     codex_ids = {
         pane_id: codex_session_id(agent[0])
         for pane_id, agent in agents.items()
-        if agent and agent[1] == "codex"
+        if agent and agent[1] == "codex" and not pane_names[pane_id][1]
     }
     indexed_names = codex_names(codex_ids.values())
-    pane_names = window_names(pane_ids)
 
     names = {}
     for pane_id in pane_ids:
@@ -283,9 +299,12 @@ def session_names(pane_ids: List[str]) -> Dict[str, str]:
         elif agent[1] == "codex":
             names[pane_id] = indexed_names.get(codex_ids[pane_id], "")
         elif agent[1] == "pi":
-            raw = subprocess.check_output(
-                ["tmux", "show-option", "-pqv", "-t", pane_id, "@tma_pi_session"],
-                universal_newlines=True)
+            if pane_metadata is None:
+                raw = subprocess.check_output(
+                    ["tmux", "show-option", "-pqv", "-t", pane_id, "@tma_pi_session"],
+                    universal_newlines=True)
+            else:
+                raw = pane_metadata[pane_id].pi_session
             if not raw.strip():
                 names[pane_id] = ""  # Extension has not loaded yet.
                 continue

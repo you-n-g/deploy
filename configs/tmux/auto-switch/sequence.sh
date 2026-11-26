@@ -3,8 +3,13 @@ set -euo pipefail
 
 source "$HOME/deploy/configs/tmux/script/ai_label.sh"
 
-script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+script_dir="${BASH_SOURCE[0]%/*}"
+if [[ "$script_dir" == "${BASH_SOURCE[0]}" ]]; then
+  script_dir=.
+fi
+script_dir="${script_dir:-/}"
 sequence_edit_helper="$script_dir/sequence_edit.py"
+worker_socket_dir="/tmp/tma-sequence-editor-$UID"
 
 # Keep editor/preview scratch files on local /tmp. TMPDIR may point into a
 # shared home filesystem whose file-count quota can prevent the popup opening.
@@ -27,16 +32,61 @@ sequence_edit_helper="$script_dir/sequence_edit.py"
 # `prefix C-a` into a multi-second stall re-fetching it at ~5MB/s, while a local
 # python3.11 starts in 10ms. The helper imports nothing outside the stdlib, so
 # uv is only ever supplying an interpreter >=3.9 here.
-run_sequence_edit() {
+sequence_python() {
   if [[ -n "${SEQUENCE_EDIT_PYTHON:-}" ]]; then
-    "$SEQUENCE_EDIT_PYTHON" "$sequence_edit_helper" "$@"
+    sequence_python_argv=("$SEQUENCE_EDIT_PYTHON")
     return
   fi
   command -v uv >/dev/null 2>&1 || {
     echo "uv not found on PATH; sequence_edit.py needs it (module add uv-latest, then restart tmux)" >&2
     exit 1
   }
-  uv run --no-config --no-project --python 3.11 "$sequence_edit_helper" "$@"
+  sequence_python_argv=(uv run --no-config --no-project --python 3.11)
+}
+
+run_sequence_edit() {
+  local -a sequence_python_argv
+  sequence_python
+  "${sequence_python_argv[@]}" "$sequence_edit_helper" "$@"
+}
+
+if [[ "${1:-}" == serve ]]; then
+  [[ $# == 3 && "$3" =~ ^[0-9]+$ ]] || { echo "usage: sequence.sh serve TMUX_SOCKET SERVER_PID" >&2; exit 2; }
+  sequence_python
+  exec "${sequence_python_argv[@]}" "$script_dir/sequence_worker.py" "$2" "$worker_socket_dir/$3.sock"
+fi
+
+prepare_sequence_edit() {
+  if [[ -z "${TMA_SEQUENCE_WORKER_SERVER:-}" ]]; then
+    run_sequence_edit prepare "$@"
+    return
+  fi
+
+  zsh -fc '
+    set -e
+    zmodload zsh/net/socket
+    if ! zsocket "$1"; then
+      print -u2 "Sequence editor worker unavailable. Reload the tmux configuration."
+      exit 1
+    fi
+    fd=$REPLY
+    printf "prepare\n%s\n%s\n" "$2" "$3" >&$fd
+    if ! IFS= read -r -t 3 -u "$fd" result; then
+      print -u2 "Sequence editor worker did not respond."
+      exit 1
+    fi
+    if [[ "$result" != ok ]]; then
+      print -u2 "Sequence editor worker: $result"
+      exit 1
+    fi
+    repeat 3; do
+      if ! IFS= read -r -t 3 -u "$fd" line; then
+        print -u2 "Sequence editor worker returned an incomplete response."
+        exit 1
+      fi
+      print -r -- "$line"
+    done
+  ' sequence-worker "$worker_socket_dir/$TMA_SEQUENCE_WORKER_SERVER.sock" "$@"
 }
 
 usage() {
@@ -380,22 +430,27 @@ switch_to_pane() {
 }
 
 wait_after_error() {
+  [[ -t 0 ]] || return 0
   printf '\nPress Enter to close...'
   read -r _ || true
 }
 
 edit_sequence() {
-  local tmp selected_file vim_script vim_selected_file vim_script_file editor editor_name focus_line focus_pane vim_focus_match selected_pane resolved_selected_pane prepared
+  local scratch_dir tmp selected_file vim_script vim_selected_file vim_script_file editor editor_name focus_line focus_pane vim_focus_match selected_pane resolved_selected_pane prepared
   local -a editor_argv editor_state
 
-  tmp="$(mktemp "/tmp/auto-switch-sequence.XXXXXX")"
-  selected_file="$(mktemp "/tmp/auto-switch-selected.XXXXXX")"
-  vim_script="$(mktemp "/tmp/auto-switch-edit.XXXXXX.vim")"
-  trap 'rm -f "$tmp" "$tmp.base" "$selected_file" "$vim_script"' RETURN
+  scratch_dir="$(mktemp -d "/tmp/auto-switch-sequence.XXXXXX")"
+  tmp="$scratch_dir/sequence"
+  selected_file="$scratch_dir/selected"
+  vim_script="$scratch_dir/edit.vim"
+  : > "$selected_file"
+  trap 'rm -rf -- "$scratch_dir"' RETURN
 
   # One helper process shares the pane snapshot across normalization, rendering
   # and cursor placement. The final field is empty unless a row is highlighted.
-  prepared="$(run_sequence_edit prepare "$tmp" "$edit_focus_target")"
+  if ! prepared="$(prepare_sequence_edit "$tmp" "$edit_focus_target")"; then
+    return 1
+  fi
   mapfile -t editor_state <<< "$prepared"
   ranked="${editor_state[0]}"
   focus_line="${editor_state[1]}"
@@ -412,6 +467,8 @@ edit_sequence() {
 " otherwise. No smartcase -- searches stay insensitive even with a capital.
 set ignorecase
 setlocal filetype=conf nowrap cursorline
+" Load only the syntax this buffer uses before its first draw.
+runtime! syntax/conf.vim syntax/conf/*.vim
 syntax match AutoSwitchMeta /#.*$/ contains=AutoSwitchSeparator
 syntax match AutoSwitchSeparator /|/ containedin=ALL
 " The note body is free text, so stop the '#' comment match at the separator
@@ -733,18 +790,18 @@ VIM
       editor_argv+=(-c "call cursor(${focus_line}, 1)")
     fi
     editor_argv+=(
-      -c 'syntax enable'
       -c "execute 'source' fnameescape('$vim_script_file')"
     )
   fi
   if ! "${editor_argv[@]}" "$tmp"; then
     echo "editor failed: $editor" >&2
-    wait_after_error
     return 1
+  fi
+  if [[ -n "${TMA_SEQUENCE_WORKER_SERVER:-}" && -t 1 ]]; then
+    printf '\033[H\033[2J'
   fi
 
   if ! ranked="$(apply_edit_file "$tmp" "$tmp.base")"; then
-    wait_after_error
     return 1
   fi
 
@@ -753,10 +810,10 @@ VIM
   selected_pane="$(cat "$selected_file" 2>/dev/null || true)"
   if [[ -n "$selected_pane" ]]; then
     resolved_selected_pane="$(resolve_pane "$selected_pane" || true)"
-    [[ -n "$resolved_selected_pane" ]] || { echo "selected pane does not resolve: $selected_pane" >&2; wait_after_error; return 1; }
+    [[ -n "$resolved_selected_pane" ]] || { echo "selected pane does not resolve: $selected_pane" >&2; return 1; }
     case " $ranked " in
       *" $resolved_selected_pane "*) ;;
-      *) echo "selected pane is not in edited sequence: $resolved_selected_pane" >&2; wait_after_error; return 1 ;;
+      *) echo "selected pane is not in edited sequence: $resolved_selected_pane" >&2; return 1 ;;
     esac
     switch_to_pane "$resolved_selected_pane"
   fi
@@ -981,6 +1038,10 @@ case "$command_name" in
     tmux refresh-client -S 2>/dev/null || true
     ;;
   edit)
+    trap '(( $? == 0 )) || wait_after_error' EXIT
+    if [[ -n "${TMA_SEQUENCE_WORKER_SERVER:-}" && -t 1 ]]; then
+      printf 'Opening sequence editor...\n'
+    fi
     edit_sequence
     ;;
   note)

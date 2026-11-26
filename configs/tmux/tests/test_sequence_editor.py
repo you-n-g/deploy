@@ -3,9 +3,13 @@
 import os
 from pathlib import Path
 import shutil
+import signal
+import socket
+import struct
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 
@@ -21,6 +25,14 @@ class SequenceEditorTest(unittest.TestCase):
         return subprocess.check_output(
             [sys.executable, str(TMUX_DIR / "auto-switch/sequence_edit.py"), *args],
             env=self.env, universal_newlines=True)
+
+    def wait_until(self, predicate):
+        deadline = time.monotonic() + 4
+        while time.monotonic() < deadline:
+            if predicate():
+                return
+            time.sleep(0.02)
+        self.fail("timed out waiting for the sequence editor")
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="tma-sequence-editor-", dir="/tmp")
@@ -63,7 +75,7 @@ class SequenceEditorTest(unittest.TestCase):
         codex.symlink_to(shutil.which("bash"))
         pane = self.tmux("new-window", "-d", "-P", "-F", "#{pane_id}",
                          "-t", "test:", str(codex), "-c", "read -r")
-        self.tmux("set-option", "-pq", "-t", pane, "@tma_switch_name", "live | name")
+        self.tmux("set-option", "-pq", "-t", pane, "@tma_switch_name", "live\t| name")
         self.tmux("set-option", "-g", "@auto_switch_ranked_panes", pane)
 
         self.helper("prepare", str(self.output), pane)
@@ -95,6 +107,69 @@ class SequenceEditorTest(unittest.TestCase):
         self.assertEqual(result, changed_order)
         self.assertEqual(self.tmux("show-option", "-gqv", "@auto_switch_ranked_panes_note"), "new note")
         self.assertEqual(self.tmux("show-option", "-pqv", "-t", self.first, "@ai_agent_pending"), "new wait")
+
+    @unittest.skipUnless(shutil.which("vim") and shutil.which("zsh") and hasattr(socket, "SO_PEERCRED"),
+                         "requires Vim, zsh and Unix socket peer credentials")
+    def test_native_editor_uses_live_worker_and_replaces_it_on_reload(self):
+        self.tmux("set-environment", "-g", "SEQUENCE_EDIT_PYTHON", sys.executable)
+        self.tmux("set-environment", "-g", "VISUAL", shutil.which("vim"))
+        self.tmux("set-environment", "-g", "XDG_STATE_HOME", str(self.root / "state"))
+        self.tmux("resize-window", "-t", self.first, "-x", "120", "-y", "40")
+        self.tmux("split-window", "-d", "-t", self.first, "sleep 600")
+        self.tmux("resize-pane", "-Z", "-t", self.first)
+        server_pid = self.tmux("display-message", "-p", "#{pid}")
+        worker_socket = Path(f"/tmp/tma-sequence-editor-{os.getuid()}/{server_pid}.sock")
+
+        def worker_pid():
+            with socket.socket(socket.AF_UNIX) as client:
+                try:
+                    client.connect(str(worker_socket))
+                except (FileNotFoundError, ConnectionRefusedError):
+                    return None
+                credentials = client.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
+                return struct.unpack("3i", credentials)[0]
+
+        def floating():
+            return self.tmux("list-panes", "-t", self.first, "-f", "#{pane_floating_flag}", "-F", "#{pane_id}")
+
+        def open_and_check(note, paused_worker=None):
+            self.tmux("set-option", "-g", "@auto_switch_ranked_panes_note", note)
+            if paused_worker:
+                os.kill(paused_worker, signal.SIGSTOP)
+            try:
+                self.tmux("run-shell", "-t", self.first, "-C", "#{@tma-sequence-editor}")
+                pane = floating()
+                self.assertTrue(pane)
+                if paused_worker:
+                    self.wait_until(lambda: "Opening sequence editor..." in
+                                    self.tmux("capture-pane", "-p", "-t", pane))
+            finally:
+                if paused_worker:
+                    os.kill(paused_worker, signal.SIGCONT)
+            self.wait_until(lambda: note in self.tmux("capture-pane", "-p", "-t", pane))
+            self.assertEqual(
+                self.tmux("display-message", "-p", "-t", pane, "#{window_zoomed_flag} #{@jump-history-skip}"),
+                "0 1",
+            )
+            self.tmux("send-keys", "-t", pane, "q")
+            self.wait_until(lambda: not floating())
+
+        editor_conf = self.root / "editor.conf"
+        config = (TMUX_DIR / "auto-switch/sequence_editor.conf").read_text()
+        editor_conf.write_text(config.replace("~/deploy/configs/tmux", str(TMUX_DIR)))
+        self.tmux("source-file", str(TMUX_DIR / "script/new_float_pane.conf"))
+        self.tmux("source-file", str(editor_conf))
+        self.wait_until(worker_pid)
+        original_pid = worker_pid()
+        open_and_check("first live note", paused_worker=original_pid)
+        open_and_check("second live note")
+        self.assertEqual(worker_pid(), original_pid)
+
+        self.tmux("source-file", str(editor_conf))
+        self.wait_until(lambda: worker_pid() not in (None, original_pid))
+        open_and_check("note after reload")
+        self.tmux("kill-server")
+        self.wait_until(lambda: not worker_socket.exists())
 
 
 if __name__ == "__main__":
