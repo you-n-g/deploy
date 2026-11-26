@@ -3,10 +3,14 @@ import argparse
 import os
 import re
 import subprocess
+import sys
 import unicodedata
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 
+
+WRAPPER_DIR = Path(os.environ.get("TMA_WRAPPER_ROOT") or Path(__file__).resolve().parents[1] / "wrapper")
+sys.path.insert(0, str(WRAPPER_DIR / "default"))
 
 FIELD_SEP = "\t"
 # Everything after a line that is exactly this is free-form note text, kept
@@ -190,16 +194,11 @@ def load_session_names(pane_ids: List[str]) -> Dict[str, str]:
     if not pane_ids:
         return {}
 
-    helper = Path(__file__).resolve().parent.parent / "ai/session_names.sh"
-    output = subprocess.check_output(
-        [os.fspath(helper)] + pane_ids,
-        universal_newlines=True,
-    )
-    names: Dict[str, str] = {}
-    for line in output.splitlines():
-        pane_id, name = line.split(FIELD_SEP, 1)
-        names[pane_id] = name
-    return names
+    # Only rendering needs this lookup. Reuse the resolver in this process so
+    # opening the editor does not have to start another shell and interpreter.
+    from session_names import sanitize, session_names
+
+    return {pane_id: sanitize(name) for pane_id, name in session_names(pane_ids).items()}
 
 
 def resolve_pane(target: str, panes: Dict[str, Dict[str, str]]) -> str:

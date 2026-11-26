@@ -58,6 +58,19 @@ class SequenceEditorTest(unittest.TestCase):
         self.helper("write", normalized, str(reference))
         self.assertEqual(content, reference.read_text())
 
+    def test_prepare_renders_sanitized_live_session_name(self):
+        codex = self.root / "codex"
+        codex.symlink_to(shutil.which("bash"))
+        pane = self.tmux("new-window", "-d", "-P", "-F", "#{pane_id}",
+                         "-t", "test:", str(codex), "-c", "read -r")
+        self.tmux("set-option", "-pq", "-t", pane, "@tma_switch_name", "live | name")
+        self.tmux("set-option", "-g", "@auto_switch_ranked_panes", pane)
+
+        self.helper("prepare", str(self.output), pane)
+
+        first_row = self.output.read_text().splitlines()[0]
+        self.assertIn("| live ¦ name |", first_row)
+
     def test_focus_uses_ranked_sibling_when_current_pane_is_not_in_sequence(self):
         sibling = self.tmux("split-window", "-d", "-P", "-F", "#{pane_id}",
                            "-t", self.second, "sleep 600")
