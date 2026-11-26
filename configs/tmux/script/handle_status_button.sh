@@ -7,6 +7,8 @@ button="${1:-}"
 session="${2:-}"
 path="${3:-$HOME}"
 current_pane="${4:-}"
+socket_path="${5:-}"
+client_name="${6:-}"
 refresh_all_sessions=0
 
 clear_buttons_expanded_overrides() {
@@ -83,6 +85,38 @@ case "$button" in
     ;;
   sb_ca)
     tmux run-shell -b "$HOME/deploy/configs/tmux/auto-switch/mode-loop.sh toggle"
+    ;;
+  sb_a)
+    if [ -z "$current_pane" ]; then
+      tmux display-message "No current pane for auto-switch"
+      exit 1
+    fi
+    tmux run-shell -b "$HOME/deploy/configs/tmux/auto-switch/switch-next.sh --skip-pane '$current_pane'"
+    ;;
+  sb_p30)
+    if [ -z "$current_pane" ]; then
+      tmux display-message "No current pane to snooze"
+      exit 1
+    fi
+    AI_AGENT_STATE_SOURCE=tmux-status-button:snooze-30m \
+      "$HOME/deploy/configs/tmux/script/snooze.sh" "$current_pane" 0.5
+    ;;
+  sb_back)
+    if [ -z "$socket_path" ] || [ -z "$client_name" ]; then
+      tmux display-message "Missing socket or client for jump-history back"
+      exit 1
+    fi
+    python3 "$HOME/deploy/configs/tmux/script/jump_history.py" --socket "$socket_path" back "$client_name"
+    ;;
+  sb_fwd)
+    if [ -z "$socket_path" ] || [ -z "$client_name" ]; then
+      tmux display-message "Missing socket or client for jump-history forward"
+      exit 1
+    fi
+    python3 "$HOME/deploy/configs/tmux/script/jump_history.py" --socket "$socket_path" forward "$client_name"
+    ;;
+  sb_kc)
+    tmux run-shell -b "$HOME/deploy/helper_scripts/bin/c"
     ;;
   *)
     tmux display-message "Unknown status button: ${button}"

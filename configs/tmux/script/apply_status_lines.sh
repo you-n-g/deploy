@@ -73,14 +73,19 @@ menu_buttons="$(
     menu_H ' H '
 )"
 common_buttons=(
-  sb_g ' g '
-  sb_ca ' A '
-  sb_ma 'M-a'
-  sb_ls "$(click_only 'LS ')"
-  sb_cq 'C-q'
+  sb_a "$(click_only ' a ')"
+  sb_p30 "$(click_only '30m')"
+  sb_back 'C-['
+  sb_fwd 'C-]'
+  sb_kc "$(click_only 'k-c')"
 )
 expanded_buttons="$(
   button_row "${common_buttons[@]}" \
+    sb_g ' g ' \
+    sb_ca ' A ' \
+    sb_ma 'M-a' \
+    sb_ls "$(click_only 'LS ')" \
+    sb_cq 'C-q' \
     sb_l ' l ' \
     sb_s "$(click_only ' S ')" \
     sb_p70 "$(click_only '#{?#{==:#{@pane_focus_percent},80},80*,#{?#{||:#{==:#{@pane_focus_percent},70},#{==:#{@pane_focus_70},1}},70*,70%}}')" \
