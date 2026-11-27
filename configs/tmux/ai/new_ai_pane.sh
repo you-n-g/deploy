@@ -13,26 +13,37 @@
 # Wait until the new backend can accept input, so the request is not lost to
 # a TUI still starting. prefix c s / v / f / t make the AI; prefix t c s / v /
 # f / t make it and send PANE (--send-target). --prepend-sequence also puts the
-# new AI first in the auto-switch pane list (prefix c T).
+# new AI first in the auto-switch pane list (prefix c T and C-q).
+# --workdir overrides PANE's directory, and --window-name names a new window.
+# --client focuses the new pane for that client, including across sessions.
 #
-# usage: new_ai_pane.sh [--send-target] [--prepend-sequence] stacked|side-by-side|float|window PANE
+# usage: new_ai_pane.sh [OPTIONS] stacked|side-by-side|float|window PANE
 set -euo pipefail
 
-usage="usage: new_ai_pane.sh [--send-target] [--prepend-sequence] stacked|side-by-side|float|window PANE"
+usage="usage: new_ai_pane.sh [--send-target] [--prepend-sequence] [--workdir DIR] [--window-name NAME] [--client CLIENT] stacked|side-by-side|float|window PANE"
 send_target=0
 prepend=0
+workdir=""
+window_name=""
+client=""
 while [[ "${1:-}" == --* ]]; do
   case "$1" in
     --send-target) send_target=1 ;;
     --prepend-sequence) prepend=1 ;;
+    --workdir) workdir="${2:?$usage}"; shift ;;
+    --window-name) window_name="${2:?$usage}"; shift ;;
+    --client) client="${2:?$usage}"; shift ;;
     *) echo "$usage" >&2; exit 2 ;;
   esac
   shift
 done
 layout="${1:?$usage}"
-host="$(tmux display-message -p -t "${2:?$usage}" '#{pane_id}')"
+target_pane="${2:?$usage}"
 start_timeout_tenths=600
 fail() { tmux display-message "新 AI：$1"; exit 1; }
+host="$(tmux display-message -p -t "$target_pane" '#{pane_id}')" && [[ -n "$host" ]] \
+  || fail "找不到目标 pane：$target_pane"
+[[ -z "$workdir" || -d "$workdir" ]] || fail "工作目录不存在：$workdir"
 
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/../wrapper/dispatch.sh"
 ai_tool="$(tma_call default selected_backend)"
@@ -40,6 +51,7 @@ tool_cmd="$(tma_call "$ai_tool" launch_command "" "")"
 
 IFS=$'\t' read -r target session path win_w win_h < <(tmux display-message -p -t "$host" \
   '#{session_name}:#{window_index}.#{pane_index}	#{session_id}	#{pane_current_path}	#{window_width}	#{window_height}')
+path="${workdir:-$path}"
 
 # Interactive zsh so rcfile's wrapper picks provider and model. A pane that
 # shares its window must not rename it; a window of its own is named after the
@@ -54,8 +66,9 @@ case "$layout" in
   side-by-side) pane="$(tmux split-window -h -t "$host" -c "$path" -P -F '#{pane_id}' "$shared_cmd")" ;;
   stacked) pane="$(tmux split-window -v -t "$host" -c "$path" -P -F '#{pane_id}' "$shared_cmd")" ;;
   window)
-    printf -v window_cmd 'TMUX_AI_WINDOW_NAME=%q zsh -ic %q' "${path##*/}" "$tool_cmd"
-    pane="$(tmux new-window -t "$session:" -n "${path##*/}" -c "$path" -P -F '#{pane_id}' "$window_cmd")"
+    window_name="${window_name:-${path##*/}}"
+    printf -v window_cmd 'TMUX_AI_WINDOW_NAME=%q zsh -ic %q' "$window_name" "$tool_cmd"
+    pane="$(tmux new-window -t "$session:" -n "$window_name" -c "$path" -P -F '#{pane_id}' "$window_cmd")"
     ;;
   *) fail "unknown layout: $layout ($usage)" ;;
 esac
@@ -63,6 +76,9 @@ esac
 tmux select-window -t "$pane"
 tmux select-pane -t "$pane"
 (( prepend )) && "$(dirname -- "${BASH_SOURCE[0]}")/../auto-switch/sequence.sh" prepend-current "$pane"
+if [[ -n "$client" ]]; then
+  tmux switch-client -c "$client" -t "$pane"
+fi
 (( send_target )) || exit 0
 
 for (( i = 0; i < start_timeout_tenths; i++ )); do

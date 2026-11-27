@@ -81,7 +81,9 @@ case "$button" in
     refresh_all_sessions=1
     ;;
   sb_cq)
-    tmux run-shell -b "$HOME/deploy/configs/tmux/script/quick_question.sh '$session' '$path'"
+    "$HOME/deploy/configs/tmux/ai/new_ai_pane.sh" --prepend-sequence \
+      --workdir "$HOME/vaults/livesync-headless" --window-name quick-question \
+      --client "$client_name" window '=learn:'
     ;;
   sb_ca)
     tmux run-shell -b "$HOME/deploy/configs/tmux/auto-switch/mode-loop.sh toggle"
