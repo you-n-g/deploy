@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# Claude Code statusline modeled on the user's powerlevel10k prompt
-# (~/deploy/configs/shell/p10k.zsh). The segments actually enabled there are:
+# Shared CLI statusline (Claude Code, Antigravity CLI) modeled on the user's
+# powerlevel10k prompt (~/deploy/configs/shell/p10k.zsh). The segments actually
+# enabled there are:
 #   left:  dir, vcs (git status), prompt_char
 #   right: time, plus many env-manager segments (aws, gcloud, kubecontext,
 #          pyenv, nodenv, ...) that p10k only shows while typing a matching
 #          command, i.e. not a steady-state part of the prompt.
 #
-# For a single-line Claude Code status we mirror only the steady-state,
+# For a single-line agent CLI status we mirror only the steady-state,
 # always-relevant segments: dir, git branch/status, and conda/venv env.
 # `prompt_char`, `status` (exit code) and `time` don't map to anything
-# meaningful in Claude Code (no command is being typed/executed), so they're
+# meaningful in an agent TUI (no command is being typed/executed), so they're
 # left out; the command-triggered segments (aws/gcloud/kubecontext/...) are
 # skipped for the same reason.
 #

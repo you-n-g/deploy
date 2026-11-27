@@ -56,10 +56,11 @@ def main():
     gemini = home / ".gemini"
     install_hooks(gemini / "config/hooks.json")
     settings = gemini / "antigravity-cli/settings.json"
+    set_config_entry(settings, "model", "Gemini 4 Neon (High)")
     set_config_entry(settings, "toolPermission", "always-proceed")
     deploy = Path(__file__).resolve().parents[4]
     set_config_entry(settings, "editor", str(deploy / "helper_scripts/bin/vim-fast"))
-    install_statusline(settings, deploy / "configs/llm/claude/statusline-command.sh")
+    install_statusline(settings, deploy / "configs/llm/statusline-command.sh")
     link_if_absent(gemini / "GEMINI.md", home / "farside/AGENTS.md")
     skills = deploy / "configs/llm/merged-skills"
     link_if_absent(gemini / "antigravity-cli/skills", skills)
