@@ -124,6 +124,7 @@ SETTINGS = (
             ("pi", "pi — launch Pi"),
             ("dsh", "dsh — launch DeepSeek Harness (dsh-tui)"),
             ("gemini", "gemini — launch Gemini with geminir"),
+            ("agy", "agy — launch Google Antigravity CLI"),
             ("claude", "claude — launch Claude Code with clauder"),
         ),
         help=(

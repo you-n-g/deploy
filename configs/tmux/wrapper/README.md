@@ -10,7 +10,10 @@ wrapper/
 ├── default/          # 共享行为、批量进程扫描、会话名称、默认配置
 ├── codex/            # 启动、会话、fork、消息、hooks
 ├── claude/
-└── gemini/
+├── gemini/
+├── pi/
+├── dsh/
+└── agy/
 ```
 
 ## 调用约定
@@ -41,6 +44,7 @@ stdout 只放结果，诊断写 stderr。`*_command` 返回命令文本，不执
 | --- | --- |
 | `command` | 无 → CLI/已有 shell 函数名；默认后端名 |
 | `launch_command` | `MODEL EFFORT [ARGS...]` → 交互启动命令；空字符串表示未指定；模型在 zsh 加载 rc 后设置 |
+| `ready_for_input` | `PANE` → 返回 0 表示新 pane 可以接收预填提示。默认检查状态初始化 |
 | `headless` | `PANE`，stdin 为 prompt → stdout 为答案；共享实现负责临时目录、清理和退出码 |
 | `headless_command` | `PANE WORKDIR OUTPUT_FILE` → 读取 stdin、将答案写入文件的命令 |
 | `default next_question_for_pane` | `PANE --context` → stdout 为 `fork` 或 `transcript`。`PANE SCHEMA_FILE [--fork]`，stdin 为 prompt → 从 pane 选择后端，stdout 为候选问题 JSON |
@@ -65,6 +69,16 @@ Codex 的 `last_message` 从当前会话日志的 `task_complete.last_agent_mess
 Gemini 支持启动、headless、hooks、TUI 状态检测、会话 ID 和历史导出；尚未实现 fork 或最近回答提取。
 Pi 支持启动、headless、原生事件、会话 ID、恢复、fork、最近回答和历史导出。
 DSH（DeepSeek Harness）通过 `dsh-tui` + 原生 `@deepseek-ai/dsh-llm-pi-ai` 接入本地网关配置（`~/.config/llm/gateways.local.json` 与 `~/.gemini/.env`，默认 `high` 推理强度），由轻量 `dsh/tma.mjs` 原生跟踪 `running`、`background`（后台 Job / 子 Agent 仍在运行时显示 `◒` / `◓`）、`idle` / `unread` 与 prompt 记录，并支持启动、headless、内核 `session.lock` 会话 ID 解析、恢复会话以及 `prefix + f` 全模式 fork（含运行中回合的安全截断复制）。
+
+## Antigravity CLI
+
+`bash configs/llm/conf_llm.sh agy` 部署 TMA hooks。在 tmux 内用 `~/deploy/configs/tmux/ai/tmuxg.sh --force-new --tool agy` 启动，或用 `conf-tma --set ai-tool agy` 选择为默认后端。首次启动按 Antigravity 的界面提示登录并配置工作区。启动可用 `--model` 和 `--reasoning-effort`。
+
+配置脚本在 `~/.gemini/antigravity-cli/settings.json` 初始化 `toolPermission` 为 `always-proceed`（YOLO）。直接运行 `agy` 和从 TMA 启动都读取这份配置。可在 `/config` 手动调整权限。[Antigravity CLI 权限设置](https://antigravity.google/docs/agent-settings#agent-execution-and-permission-settings)
+
+原生 `PreInvocation` 和 `Stop` 事件通过共享 tracker 更新状态并记录 prompt。Linux 上，从 tmux shell 直接运行 `agy` 的交互会话也会跟踪状态。历史导出和恢复通过 agy 持有的会话锁精确定位当前对话。切换后端时可以把历史交接给 agy，也可以从已有的 agy 会话交接到其它后端。[Antigravity hooks 文档](https://antigravity.google/docs/hooks)
+
+下一问建议从源会话读取近期对话，用独立的 agy 生成候选。配置脚本也为未指定编辑器的用户设置 `vim-fast`，可在 agy 中按 `Ctrl+G` 从候选中选择。
 
 ## Pi 与网关配置
 
@@ -135,7 +149,7 @@ fork 会沿当前 `/tree` 位置复制，不会误选日志末尾的其它分支
 ~/deploy/configs/tmux/wrapper/history.sh 'session:window.0' jsonl > /tmp/tma-history.jsonl
 ```
 
-入口自动识别 pane 的后端，调用 `history`；支持 Codex、Claude、Gemini、Pi 和 DSH。Markdown 只展开会话文字，JSONL 保留工具调用、工具结果、推理及元数据等全部原始记录。输出是执行时已落盘内容的快照，正在生成但尚未写入日志的内容需稍后再次导出。
+入口自动识别 pane 的后端，调用 `history`；支持 Codex、Claude、Gemini、Pi、DSH 和 agy。Markdown 只展开会话文字，JSONL 保留后端提供的原始记录。输出是执行时已落盘内容的快照，正在生成但尚未写入日志的内容需稍后再次导出。
 
 Codex 复用当前会话 ID 定位，优先读取进程打开的 rollout，保留该文件中压缩之前的历史。Codex 将同一会话拆成多个 rollout 时，读取当前分段；没有打开文件时，在其 Codex 配置目录按确切会话 ID 查找最新分段。Claude 复用当前会话/后台 job 的 ID，从 projects 日志中读取。找不到日志、无法唯一定位当前文件或记录损坏时明确报错。远程会话的日志需要在保存日志的主机上导出。
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Mark WINDOW @tma_created when a TMA agent (Claude/Codex/Gemini/Pi) made it,
+# Mark WINDOW @tma_created when a TMA agent made it,
 # not the user. Run synchronously by the after-new-window hook; the window
 # list then colours the window's state symbol (refresh_status_right.sh).
 #
@@ -7,7 +7,7 @@
 # new window does not inherit the creating CLI's environment, so neither says
 # who it was. What does: while the hook runs, the `tmux new-window` client that
 # asked for the window is still waiting for its reply. If one such client has a
-# claude, codex or Gemini/Pi node process among its ancestors, an agent made the window. A
+# supported AI process among its ancestors, an agent made the window. A
 # window made from a key binding or a menu has no such client.
 #
 # usage: mark_tma_window.sh WINDOW
@@ -32,7 +32,7 @@ if ps -u "$USER" -o pid=,ppid=,comm=,args= | awk '
   END {
     for (pid in creating)
       for (p = parent[pid]; p in parent; p = parent[p])
-        if (name[p] == "claude" || name[p] == "codex" || name[p] == "gemini" || name[p] == "pi" || name[p] == "dsh" || name[p] ~ /^codex-/) { found = 1; exit }
+        if (name[p] == "claude" || name[p] == "codex" || name[p] == "gemini" || name[p] == "pi" || name[p] == "dsh" || name[p] == "agy" || name[p] ~ /^codex-/) { found = 1; exit }
     exit !found
   }'; then
   tmux set-option -wq -t "$window" @tma_created 1

@@ -10,8 +10,7 @@
 #                 where every floating pane of this kind goes
 #   window        a new window in PANE's session (vim: a tab)
 #
-# The request is typed only once the agent is up -- its SessionStart hook has
-# set @ai_agent_running (track_ai_agent_state.sh init) -- so it is not lost to
+# Wait until the new backend can accept input, so the request is not lost to
 # a TUI still starting. prefix c s / v / f / t make the AI; prefix t c s / v /
 # f / t make it and send PANE (--send-target). --prepend-sequence also puts the
 # new AI first in the auto-switch pane list (prefix c T).
@@ -68,7 +67,7 @@ tmux select-pane -t "$pane"
 
 for (( i = 0; i < start_timeout_tenths; i++ )); do
   tmux display-message -p -t "$pane" '#{pane_id}' >/dev/null 2>&1 || fail "$pane exited while starting $tool_cmd"
-  [[ -n "$(tmux show-option -pqv -t "$pane" @ai_agent_running)" ]] && break
+  tma_call "$ai_tool" ready_for_input "$pane" && break
   sleep 0.1
 done
 (( i < start_timeout_tenths )) || fail "$tool_cmd in $pane did not start within $(( start_timeout_tenths / 10 ))s"

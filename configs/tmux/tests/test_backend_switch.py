@@ -227,8 +227,13 @@ class BackendSwitchTest(unittest.TestCase):
                 expect("切换后端")
                 os.write(master, b"b")
                 expect("切换 TMA 后端")
-                key = b"2" if shutil.which("claude", path=self.env["PATH"]) else b"1"
-                os.write(master, key)
+                dispatch = ["bash", str(AI.parent / "wrapper/dispatch.sh")]
+                backends = subprocess.check_output([*dispatch, "--list"], env=self.env, text=True)
+                installed = [
+                    backend for backend in backends.splitlines() if backend != "codex"
+                    and subprocess.run([*dispatch, backend, "installed"], env=self.env).returncode == 0
+                ]
+                os.write(master, str(installed.index("dsh") + 1).encode())
                 self.assertIn("TMA handoff", self.launch("dsh-tui")["args"][-1])
             finally:
                 client.terminate()

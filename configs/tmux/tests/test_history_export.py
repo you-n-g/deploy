@@ -43,6 +43,10 @@ if backend == 'claude':
         'sessionId': session, 'tmux': 'test:@0.' + os.environ['TMUX_PANE'],
         'procStart': pathlib.Path('/proc/self/stat').read_text().split()[21]
     }))
+if backend == 'agy':
+    lock_path = pathlib.Path(config) / 'presence' / (session + '.lock')
+    lock_path.parent.mkdir(parents=True)
+    lock = lock_path.open('w')
 pathlib.Path(ready).write_text(str(os.getpid()))
 while True:
     signal.pause()
@@ -61,9 +65,19 @@ while True:
                     {'type': 'compacted', 'payload': {'message': 'compaction summary'}},
                     message('user', 'question after compaction'),
                     message('assistant', 'latest answer')]
-        directory = self.root / 'logs with spaces $(literal)' if backend != 'claude' else self.config / 'projects' / 'project'
+        if backend == 'agy':
+            directory = self.config / 'brain' / SESSION / '.system_generated' / 'logs'
+        elif backend == 'claude':
+            directory = self.config / 'projects' / 'project'
+        else:
+            directory = self.root / 'logs with spaces $(literal)'
         directory.mkdir(parents=True)
-        name = 'rollout-2026-11-11T00-00-00-' + SESSION + '.jsonl' if backend == 'codex' else SESSION + '.jsonl'
+        if backend == 'codex':
+            name = 'rollout-2026-11-11T00-00-00-' + SESSION + '.jsonl'
+        elif backend == 'agy':
+            name = 'transcript_full.jsonl'
+        else:
+            name = SESSION + '.jsonl'
         self.log = directory / (codex_log_name or name)
         if backend == 'gemini':
             rows = [dict(sessionId=SESSION, projectHash='test-project', kind='main')] + rows
@@ -101,6 +115,26 @@ while True:
                                 env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 universal_newlines=True)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_agy_ignores_stale_hook_metadata_when_a_conversation_is_resumed(self):
+        timestamp = '2026-11-26T00:00:00Z'
+        self.start('agy', rows=[
+            dict(type='USER_INPUT', created_at=timestamp,
+                 content='<USER_REQUEST>\n当前会话\n</USER_REQUEST>\n<ADDITIONAL_METADATA>internal'),
+            dict(type='PLANNER_RESPONSE', status='DONE', created_at=timestamp, content='current answer'),
+            dict(type='RUN_COMMAND', created_at=timestamp, content='tool result'),
+        ])
+        stale = self.root / 'old.jsonl'
+        stale.write_text('older conversation\n')
+        self.tmux('set-option', '-p', '-t', self.pane, '@tma_agy_transcript',
+                  json.dumps(dict(session_id=OTHER_SESSION, path=str(stale))))
+        result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('当前会话', result.stdout)
+        self.assertIn('current answer', result.stdout)
+        for hidden in ('ADDITIONAL_METADATA', 'older conversation', 'tool result'):
+            self.assertNotIn(hidden, result.stdout)
+        self.assertEqual(self.export('jsonl').stdout, self.log.read_text())
 
     def test_gemini_updates_messages_and_keeps_original_tool_records(self):
         self.start('gemini', rows=[

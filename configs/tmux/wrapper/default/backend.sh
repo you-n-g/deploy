@@ -14,6 +14,9 @@ tma_default_command() { printf '%s\n' "$TMA_BACKEND"; }
 tma_default_installed() { command -v "$TMA_BACKEND" >/dev/null; }
 tma_default_handoff_command() { tma_call "$TMA_BACKEND" launch_command "" "" "$1"; }
 tma_default_skills_dir() { printf '%s\n' "$HOME/.$TMA_BACKEND/skills"; }
+tma_default_ready_for_input() {
+  [[ -n "$(tmux show-option -pqv -t "$1" @ai_agent_running)" ]]
+}
 tma_default_global_window_name() {
   local backend
   backend="$(tma_call default selected_backend)" || return

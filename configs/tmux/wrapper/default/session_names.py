@@ -10,7 +10,7 @@ from typing import DefaultDict, Dict, Iterable, List, NamedTuple, Optional, Tupl
 
 from pane_processes import agent_name
 
-AI_PROCESS_NAMES = {"claude", "codex", "pi", "dsh"}
+AI_PROCESS_NAMES = {"agy", "claude", "codex", "pi", "dsh"}
 SESSION_ID_RE = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 DSH_LOCK_RE = re.compile(r"/sessions/[^/]+/([0-9a-fA-F-]{36})/session\.lock$")
 DSH_TITLE_MAX = 80
@@ -317,6 +317,8 @@ def session_names(
                 dsh_title(dsh_session_id(agent[0], processes, children))
                 or pane_names[pane_id][0]
             )
+        elif agent[1] == "agy":
+            names[pane_id] = pane_names[pane_id][0]
         else:
             names[pane_id] = claude_name(agent[0], pane_id, processes[agent[0]])
     return names
