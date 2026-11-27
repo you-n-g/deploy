@@ -38,6 +38,19 @@ def link_if_absent(target, source):
         target.symlink_to(source)
 
 
+def install_statusline(path, script):
+    config = json.loads(path.read_text()) if path.exists() else {}
+    current = config.get("statusLine")
+    if isinstance(current, dict) and current.get("command"):
+        return
+    set_config_entry(
+        path,
+        "statusLine",
+        {"type": "command", "command": f'bash "{script}"', "enabled": True},
+        overwrite=True,
+    )
+
+
 def main():
     home = Path.home()
     gemini = home / ".gemini"
@@ -46,6 +59,7 @@ def main():
     set_config_entry(settings, "toolPermission", "always-proceed")
     deploy = Path(__file__).resolve().parents[4]
     set_config_entry(settings, "editor", str(deploy / "helper_scripts/bin/vim-fast"))
+    install_statusline(settings, deploy / "configs/llm/claude/statusline-command.sh")
     link_if_absent(gemini / "GEMINI.md", home / "farside/AGENTS.md")
     skills = deploy / "configs/llm/merged-skills"
     link_if_absent(gemini / "antigravity-cli/skills", skills)

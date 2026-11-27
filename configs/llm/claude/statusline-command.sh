@@ -13,11 +13,10 @@
 # left out; the command-triggered segments (aws/gcloud/kubecontext/...) are
 # skipped for the same reason.
 #
-# Prepended/appended: model name (+ effort level) and context-window usage.
-# Neither has a p10k equivalent, but both are useful in a Claude Code status
-# line and were requested separately from the p10k migration.
+# Prepended/appended: model name (+ effort level), context-window usage, and
+# (when provided by Antigravity CLI) remaining quota buckets with reset timers.
 #
-# Renders: <model>  <dir> <git-branch [+staged !unstaged ?untracked]>  <conda/venv env>  ctx:NN%
+# Renders: <model>  <dir> <git-branch [+staged !unstaged ?untracked]>  <conda/venv env>  ctx:NN%  5h:NN%(XhYm) 7d:NN%(XdYh)
 # using the same color numbers as the p10k config where a segment has one.
 #
 # Git calls pass --no-optional-locks so they never block on a repo lock held
@@ -35,6 +34,9 @@ GIT_UNTRACKED_FG=$'\e[38;5;39m'       # my_git_formatter()'s $untracked, for ?un
 ENV_FG=$'\e[38;5;37m'                 # POWERLEVEL9K_VIRTUALENV_FOREGROUND / POWERLEVEL9K_ANACONDA_FOREGROUND
 MODEL_FG=$'\e[38;5;141m'              # not a p10k segment; added for model/effort display
 CTX_FG=$'\e[38;5;244m'                # not a p10k segment; dimmed grey (p10k's "stale vcs" grey) for context usage
+QUOTA_OK_FG=$'\e[38;5;109m'           # muted blue-cyan for healthy remaining quota (>=50%)
+QUOTA_WARN_FG=$'\e[38;5;178m'         # matches GIT_MODIFIED_FG for medium remaining quota (20-49%)
+QUOTA_LOW_FG=$'\e[38;5;203m'          # coral red for low remaining quota (<20%)
 
 input="$(cat)"
 
@@ -141,10 +143,67 @@ fi
 ctx_pct="$(printf '%s' "$input" | jq -r '.context_window.used_percentage // empty')"
 ctx_seg=""
 if [ -n "$ctx_pct" ]; then
-    ctx_seg="${CTX_FG}ctx:$(printf '%.0f' "$ctx_pct")%${RESET}"
+    ctx_seg="${CTX_FG}ctx:$(LC_NUMERIC=C printf '%.0f' "$ctx_pct")%${RESET}"
 fi
 
-# ---- assemble: model  dir git-status  env  ctx ----
+# ---- remaining quota segment (Antigravity CLI) ----
+# agy reports buckets per model family (gemini-5h/gemini-weekly vs 3p-5h/3p-weekly).
+# Pick the active model's family when present, falling back to any non-disabled buckets.
+quota_rows="$(printf '%s' "$input" | jq -r '
+    def fmt_dur($s):
+        if ($s // 0) <= 0 then ""
+        elif $s >= 86400 then "\(($s / 86400) | floor)d\((($s % 86400) / 3600) | floor)h"
+        elif $s >= 3600 then "\(($s / 3600) | floor)h\((($s % 3600) / 60) | floor)m"
+        else "\((($s + 59) / 60) | floor)m"
+        end;
+    def short_key($k):
+        if ($k | endswith("-5h")) then "5h"
+        elif ($k | endswith("-weekly")) then "7d"
+        else $k
+        end;
+    if (.quota | type) != "object" then empty
+    else
+        ((.model.id // .model.display_name // "") |
+            if . == "" or test("^(gemini|orchestrator)"; "i") then "gemini" else "3p" end
+        ) as $prefix |
+        (if (.quota["\($prefix)-5h"] != null or .quota["\($prefix)-weekly"] != null) then
+            ["\($prefix)-5h", "\($prefix)-weekly"]
+         else
+            [.quota | to_entries[] | select(.value.disabled != true) | .key]
+         end) as $keys |
+        $keys[] as $k |
+        .quota[$k] as $b |
+        select($b != null and $b.disabled != true) |
+        if $b.remaining_fraction != null then
+            ["pct", short_key($k), (($b.remaining_fraction * 100) | round | tostring),
+             (if $b.remaining_fraction < 1 then fmt_dur($b.reset_in_seconds) else "" end)] | @tsv
+        elif $b.remaining_amount != null then
+            ["amt", short_key($k), ($b.remaining_amount | tostring), fmt_dur($b.reset_in_seconds)] | @tsv
+        else empty end
+    end
+')"
+quota_seg=""
+if [ -n "$quota_rows" ]; then
+    while IFS=$'\t' read -r q_kind q_label q_val q_rst; do
+        [ -z "$q_kind" ] && continue
+        if [ "$q_kind" = "pct" ]; then
+            if [ "$q_val" -lt 20 ]; then
+                q_fg="$QUOTA_LOW_FG"
+            elif [ "$q_val" -lt 50 ]; then
+                q_fg="$QUOTA_WARN_FG"
+            else
+                q_fg="$QUOTA_OK_FG"
+            fi
+            q_item="${q_fg}${q_label}:${q_val}%${RESET}"
+        else
+            q_item="${QUOTA_OK_FG}${q_label}:${q_val}${RESET}"
+        fi
+        [ -n "$q_rst" ] && q_item="${q_item}${CTX_FG}(${q_rst})${RESET}"
+        quota_seg="${quota_seg:+${quota_seg} }${q_item}"
+    done <<<"$quota_rows"
+fi
+
+# ---- assemble: model  dir git-status  env  ctx  quota ----
 segs=()
 [ -n "$model_seg" ] && segs+=("$model_seg")
 if [ -n "$git_seg" ]; then
@@ -154,6 +213,7 @@ else
 fi
 [ -n "$env_seg" ] && segs+=("$env_seg")
 [ -n "$ctx_seg" ] && segs+=("$ctx_seg")
+[ -n "$quota_seg" ] && segs+=("$quota_seg")
 
 out=""
 for seg in "${segs[@]}"; do
