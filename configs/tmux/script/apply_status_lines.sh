@@ -72,7 +72,11 @@ menu_buttons="$(
     menu_f ' f ' \
     menu_H ' H '
 )"
+nq_ready="#[bg=colour28]#[fg=colour231]#[bold] ? #[nobold]"
+nq_working="#[bg=colour136]#[fg=colour231] ? "
+nq_button_label="#{?#{==:#{@ai_agent_running},0},#{?#{==:#{@tma_next_question_status},ready},${nq_ready},#{?#{==:#{@tma_next_question_status},working},${nq_working},$(click_only ' ? ')}},$(click_only ' ? ')}"
 common_buttons=(
+  sb_nq "$nq_button_label"
   sb_a "$(click_only ' a ')"
   sb_p30 "$(click_only '30m')"
   sb_back 'C-['

@@ -120,6 +120,35 @@ case "$button" in
   sb_kc)
     tmux run-shell -b "$HOME/deploy/helper_scripts/bin/c"
     ;;
+  sb_nq)
+    if [ -z "$current_pane" ]; then
+      tmux display-message "No current pane for next-question panel"
+      exit 1
+    fi
+    read -r window_id anchor_pane picker_for < <(
+      tmux display-message -p -t "$current_pane" \
+        '#{window_id} #{?@status_anchor_pane,#{@status_anchor_pane},#{pane_id}} #{@tma_next_question_picker}'
+    )
+    if [ -n "$picker_for" ]; then
+      tmux kill-pane -t "$current_pane"
+    else
+      existing_picker="$(
+        tmux list-panes -t "$window_id" -F '#{pane_id} #{@tma_next_question_picker}' 2>/dev/null \
+          | awk 'NF > 1 { print $1; exit }'
+      )"
+      if [ -n "$existing_picker" ]; then
+        tmux kill-pane -t "$existing_picker"
+      else
+        tmux list-panes -t "$window_id" -f '#{@tma_next_question_preview}' -F '#{pane_id}' 2>/dev/null \
+          | while IFS= read -r prev; do [ -n "$prev" ] && tmux kill-pane -t "$prev" 2>/dev/null || true; done
+        nq_args=()
+        [ -n "$socket_path" ] && nq_args+=(--socket "$socket_path")
+        [ -n "$client_name" ] && nq_args+=(--client "$client_name")
+        "$HOME/deploy/configs/tmux/script/open_float_pane.sh" --skip-jump-history --size 96x26 \
+          "$anchor_pane" "$HOME/deploy/configs/tmux/script/next_question_panel.py" "${nq_args[@]}" "$anchor_pane"
+      fi
+    fi
+    ;;
   *)
     tmux display-message "Unknown status button: ${button}"
     ;;

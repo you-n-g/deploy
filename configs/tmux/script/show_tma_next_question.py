@@ -43,7 +43,7 @@ def question_preview(pane, turn):
         return
     window, dimensions, left_percent, corrections, payload = details.split("\t", 4)
     questions = json.loads(payload)["questions"]
-    lines = ["下一个问题  ·  Ctrl+G"]
+    lines = ["下一个问题  ·  点击或 Ctrl+G"]
     for index, question in enumerate(questions, 1):
         plain = "".join(char if char.isprintable() else " " for char in question)
         lines.append(f"{index}. {plain}")
