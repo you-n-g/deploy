@@ -149,11 +149,12 @@ if [[ -n "$target" && -n "$skip_pane_id" && "$skip_pane_id" != "$target" ]] \
   done < <(tmux list-panes -a -F '#{pane_id} #{@auto_switch_preview}' | awk '$2=="1"{print $1}')
   # Size (-x/-y) and position (-X/-Y) are both set at creation, so it lands in a
   # fixed spot: floating panes otherwise cascade their position per window with
-  # no way to move them afterwards. Pinned to the top-right, 45% of the window
-  # high. Width follows @auto_switch_preview_width (conf-tma): unset / "full" is
-  # the previewed pane's own width, so its lines show whole instead of clipped;
-  # a number is that percent of the window. Either way it is capped to the
-  # window, leaving room for the border.
+  # no way to move them afterwards. Pinned to the top-right. Width follows
+  # @auto_switch_preview_width (conf-tma): unset / "full" is the previewed
+  # pane's own width, so its lines show whole instead of clipped; a number is
+  # that percent of the window. Height follows @auto_switch_preview_height
+  # (conf-tma): unset is 25%, otherwise 1-100% of the window. Both are capped
+  # to the window, leaving room for the border.
   win_w="$(tmux display-message -p -t "$target" '#{window_width}' 2>/dev/null || echo 0)"
   win_h="$(tmux display-message -p -t "$target" '#{window_height}' 2>/dev/null || echo 0)"
   src_w="$(tmux display-message -p -t "$skip_pane_id" '#{pane_width}' 2>/dev/null || echo 0)"
@@ -163,8 +164,20 @@ if [[ -n "$target" && -n "$skip_pane_id" && "$skip_pane_id" != "$target" ]] \
     *[!0-9]*) tmux display-message "auto-switch: @auto_switch_preview_width must be full or a percent, got '$width_setting'"; exit 1 ;;
     *) want_w=$(( win_w * width_setting / 100 )) ;;
   esac
+  height_setting="$(tmux show-option -gqv @auto_switch_preview_height)"
+  case "$height_setting" in
+    '') height_setting=25 ;;
+    *[!0-9]*) tmux display-message "auto-switch: @auto_switch_preview_height must be a percent (1-100), got '$height_setting'"; exit 1 ;;
+  esac
+  if (( height_setting < 1 || height_setting > 100 )); then
+    tmux display-message "auto-switch: @auto_switch_preview_height must be between 1 and 100, got '$height_setting'"
+    exit 1
+  fi
   if (( win_w > 0 && win_h > 0 && src_w > 0 )); then
-    pw=$(( want_w < win_w - 2 ? want_w : win_w - 2 )); ph=$(( win_h * 45 / 100 ))
+    pw=$(( want_w < win_w - 2 ? want_w : win_w - 2 ))
+    want_h=$(( win_h * height_setting / 100 ))
+    (( want_h < 4 )) && want_h=4
+    ph=$(( want_h < win_h - 2 ? want_h : win_h - 2 ))
     px=$(( win_w - pw - 1 )); py=1
     # Name the previewed pane on its first line: a border title would need the
     # window-wide pane-border-status, which re-lays out every pane under it.

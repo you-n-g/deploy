@@ -51,6 +51,17 @@ class ConfTmaTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(shown["lm-progress"], "off")
         self.assertEqual(shown["next-question-fork"], "on")
         self.assertEqual(shown["bottom-float-split"], "50")
+        self.assertEqual(shown["preview-height"], "25")
+
+        result = self.cli("--set", "preview-height", "70")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "preview-height\t70")
+        self.assertEqual(self.tmux("show-option", "-gqv", "@auto_switch_preview_height"), "70")
+
+        result = self.cli("--set", "preview-height", "25")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "preview-height\t25")
+        self.assertEqual(self.tmux("show-option", "-gqv", "@auto_switch_preview_height"), "")
 
         result = self.cli("--set", "bottom-float-split", "45")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -103,13 +114,18 @@ class ConfTmaTests(unittest.IsolatedAsyncioTestCase):
             async with app.run_test(size=(120, 45)) as pilot:
                 self.assertEqual(
                     [s.tab for s in conf.SETTINGS],
-                    ["preview-width", "tma-count", "orchestrator", "ai-tool", "lm-progress",
+                    ["auto-switch-preview", "tma-count", "orchestrator", "ai-tool", "lm-progress",
                      "next-question", "bottom-float-split"],
                 )
                 options = app.query_one("#preview-width-choices", OptionList)
                 self.assertEqual(options.get_option_at_index(options.highlighted).id, "full")
                 await pilot.press("down", "right")
                 self.assertEqual(self.tmux("show-option", "-gqv", "@auto_switch_preview_width"), "75")
+
+                height = app.query_one("#preview-height-choices", OptionList)
+                self.assertEqual(height.get_option_at_index(height.highlighted).id, "25")
+                await pilot.press("tab", "down", "down", "enter")
+                self.assertEqual(self.tmux("show-option", "-gqv", "@auto_switch_preview_height"), "45")
 
                 await pilot.press("2")
                 self.assertEqual(app.query_one(TabbedContent).active, "tma-count")
@@ -149,6 +165,41 @@ class ConfTmaTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(ratio.get_option_at_index(ratio.highlighted).id, "50")
                 await pilot.press("down", "enter")
                 self.assertEqual(self.tmux("show-option", "-gqv", "@tma_bottom_float_left_percent"), "55")
+
+    def test_switch_next_applies_preview_height(self):
+        if "[-X x-position]" not in self.tmux("list-commands"):
+            self.skipTest("requires tmux 3.8")
+        self.tmux("set-option", "-g", "status", "off")
+        self.tmux("resize-window", "-t", "test:", "-x", "120", "-y", "40")
+        first = self.tmux("display-message", "-p", "-t", "test:", "#{pane_id}")
+        second = self.tmux("new-window", "-t", "test", "-P", "-F", "#{pane_id}", "sleep 600")
+        self.tmux("resize-window", "-t", second, "-x", "120", "-y", "40")
+        self.tmux("set-option", "-g", "@auto_switch_ranked_panes", f"{first} {second}")
+        switch_next = CONF_TMA_PATH.parents[2] / "configs/tmux/auto-switch/switch-next.sh"
+
+        def preview_height():
+            pane = self.tmux("list-panes", "-a", "-f", "#{@auto_switch_preview}", "-F", "#{pane_id}")
+            self.assertTrue(pane)
+            return int(self.tmux("display-message", "-p", "-t", pane, "#{pane_height}"))
+
+        # Default 25% of 40 = outer 10 -> inner 8.
+        subprocess.run([str(switch_next), "--skip-pane", first], env=self.env, check=True)
+        self.assertEqual(preview_height(), 8)
+
+        # Custom 70% of 40 = outer 28 -> inner 26.
+        self.cli("--set", "preview-height", "70")
+        subprocess.run([str(switch_next), "--skip-pane", second], env=self.env, check=True)
+        self.assertEqual(preview_height(), 26)
+
+        # 100% is capped to win_h - 2 = outer 38 -> inner 36.
+        self.cli("--set", "preview-height", "100")
+        subprocess.run([str(switch_next), "--skip-pane", first], env=self.env, check=True)
+        self.assertEqual(preview_height(), 36)
+
+        # Invalid value fails loudly without creating a preview.
+        self.tmux("set-option", "-g", "@auto_switch_preview_height", "0")
+        bad = subprocess.run([str(switch_next), "--skip-pane", second], env=self.env, capture_output=True, text=True)
+        self.assertNotEqual(bad.returncode, 0)
 
 
 if __name__ == "__main__":
