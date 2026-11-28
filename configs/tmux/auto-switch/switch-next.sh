@@ -4,10 +4,11 @@ set -euo pipefail
 usage() {
   cat >&2 <<'USAGE'
 Usage:
-  switch-next.sh [--skip-pane TARGET]
+  switch-next.sh [--skip-pane TARGET | --kill-pane TARGET]
 
 Read a ranked pane list from a tmux global option, switch the user's tmux
 client(s) to the first currently usable pane (AI or ordinary).
+--kill-pane removes a TMA pane from the sequence and closes it after switching.
 
 The pane it lands on is recorded in @auto_switch_target (unset when no pane is
 usable), so a caller without a tmux client -- the cc-auto-switch skill routing
@@ -20,11 +21,16 @@ USAGE
 
 ranked_option="@auto_switch_ranked_panes"
 skip_pane_target=""
+kill_pane_target=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --skip-pane)
       skip_pane_target="${2:?--skip-pane requires a tmux pane target}"
+      shift 2
+      ;;
+    --kill-pane)
+      kill_pane_target="${2:?--kill-pane requires a tmux pane target}"
       shift 2
       ;;
     -h|--help)
@@ -39,11 +45,28 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-ranked="$(tmux show-option -gqv "$ranked_option" 2>/dev/null || true)"
-[[ -n "$ranked" ]] || { tmux set-option -guq @auto_switch_target; tmux display-message "auto-switch: no ranked panes in $ranked_option"; exit 0; }
-
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+kill_pane_id=""
 skip_pane_id=""
-if [[ -n "$skip_pane_target" ]]; then
+if [[ -n "$kill_pane_target" ]]; then
+  if [[ -n "$skip_pane_target" ]]; then
+    echo "auto-switch: choose either --skip-pane or --kill-pane" >&2
+    exit 2
+  fi
+  source "$script_dir/../ai/lib.sh"
+  read -r kill_pane_id pane_pid < <(
+    tmux display-message -p -t "$kill_pane_target" '#{pane_id} #{pane_pid}'
+  )
+  if [[ -z "$kill_pane_id" ]] || ! _has_ai_proc "$pane_pid"; then
+    tmux display-message "auto-switch: $kill_pane_target 没有 TMA 进程"
+    exit 1
+  fi
+  "$script_dir/sequence.sh" remove-current "$kill_pane_id"
+  skip_pane_id="$kill_pane_id"
+fi
+
+ranked="$(tmux show-option -gqv "$ranked_option" 2>/dev/null || true)"
+if [[ -n "$ranked" && -n "$skip_pane_target" ]]; then
   skip_pane_id="$(tmux display-message -p -t "$skip_pane_target" '#{pane_id}' 2>/dev/null)" \
     || { echo "auto-switch: failed to resolve skip pane $skip_pane_target" >&2; exit 1; }
 fi
@@ -84,21 +107,31 @@ done
 
 if [[ -z "$target" ]]; then
   tmux set-option -guq @auto_switch_target
-  tmux display-message "auto-switch: no usable pane in ranked list"
+  if [[ -z "$ranked" ]]; then
+    tmux display-message "auto-switch: no ranked panes in $ranked_option"
+  else
+    tmux display-message "auto-switch: no usable pane in ranked list"
+  fi
+else
+  tmux set-option -gq @auto_switch_target "$target"
+
+  while IFS=$'\t' read -r client readonly control_mode; do
+    [[ -n "$client" ]] || continue
+    [[ "$readonly" == "1" || "$control_mode" == "1" ]] && continue
+    if ! tmux switch-client -c "$client" -t "$target_session:" 2>/dev/null; then
+      tmux switch-client -t "$target_session:"
+    fi
+  done < <(tmux list-clients -F '#{client_name}	#{client_readonly}	#{client_control_mode}')
+
+  tmux select-window -t "$target_window_id"
+  tmux select-pane -t "$target"
+fi
+
+# Switch first so closing the last pane in a session does not detach its clients.
+if [[ -n "$kill_pane_id" ]]; then
+  tmux kill-pane -t "$kill_pane_id"
   exit 0
 fi
-tmux set-option -gq @auto_switch_target "$target"
-
-while IFS=$'\t' read -r client readonly control_mode; do
-  [[ -n "$client" ]] || continue
-  [[ "$readonly" == "1" || "$control_mode" == "1" ]] && continue
-  if ! tmux switch-client -c "$client" -t "$target_session:" 2>/dev/null; then
-    tmux switch-client -t "$target_session:"
-  fi
-done < <(tmux list-clients -F '#{client_name}	#{client_readonly}	#{client_control_mode}')
-
-tmux select-window -t "$target_window_id"
-tmux select-pane -t "$target"
 
 # Smooth-switch preview: float the pane we came from over the one we landed on
 # for a couple of seconds, refreshed live, then it self-closes. Uses new-pane -d
@@ -107,10 +140,9 @@ tmux select-pane -t "$target"
 # Only when a real switch happened (a skip pane, differing from target, alive)
 # to another window: a pane left behind in the same window is still on screen
 # (a split, or a floating pane over it), so a preview would only cover it.
-if [[ -n "$skip_pane_id" && "$skip_pane_id" != "$target" ]] \
+if [[ -n "$target" && -n "$skip_pane_id" && "$skip_pane_id" != "$target" ]] \
   && skip_window_id="$(tmux display-message -p -t "$skip_pane_id" '#{window_id}' 2>/dev/null)" \
   && [[ "$skip_window_id" != "$target_window_id" ]]; then
-  script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
   # A rapid re-switch would otherwise stack previews; drop any still floating.
   while IFS= read -r stale; do
     [[ -n "$stale" ]] && tmux kill-pane -t "$stale" 2>/dev/null || true
