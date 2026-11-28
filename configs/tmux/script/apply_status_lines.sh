@@ -108,7 +108,8 @@ menu_row="#[align=left]#{?${expanded},#{E:@status-buttons-full},#{E:@status-butt
 # @auto_switch_next_pane is kept current by refresh-next-pane.sh.
 next_name="#{?#{&&:#{!=:#{@auto_switch_next_pane},},#{==:#{pane_id},#{@auto_switch_next_pane}}},#[fg=green],}#W"
 window_format="#[list=on align=left]#{W:#[range=window|#{window_index}]#[bg=#{?#{==:#{e|m:#{window_index},2},0},${window_bg_even},${window_bg_odd}}]#[fg=#{?#{==:#{e|m:#{window_index},2},0},${window_fg_even},${window_fg_odd}}]#[bold]#I#[nobold]#[underscore]${next_name}${pending_badge}#[fg=#{?#{==:#{e|m:#{window_index},2},0},${window_fg_even},${window_fg_odd}}]#{window_flags}#[nounderscore]#[norange list=on default],#[range=window|#{window_index} list=focus]#[bg=${window_active_bg}]#[fg=${window_active_fg}]#[bold]#I#[nobold]#[underscore]${next_name}${pending_badge}#[fg=${window_active_fg}]#{window_flags}#[nounderscore]#[norange list=on default]}"
-ai_summary="#(${HOME}/deploy/configs/tmux/script/print_ai_window_summary.sh #{client_width} #{q:pane_id})"
+status_pane_id='#{?@status_anchor_pane,#{q:@status_anchor_pane},#{q:pane_id}}'
+ai_summary="#(${HOME}/deploy/configs/tmux/script/print_ai_window_summary.sh #{client_width} ${status_pane_id})"
 # While the job refreshes on resize, trim its cached output from the end too.
 ai_summary="#{E;=/#{client_width};l:${ai_summary}}"
 

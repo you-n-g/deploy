@@ -125,7 +125,7 @@ pane 的状态存在 pane option 里（`@ai_agent_running` / `_background` / `_p
 | 排名前的月相 | `auto-switch/print-activity-moon.py` | 连续 auto-switch 开启时显示。亮面表示序列中在工作的 TMA 占比。🌒 🌓 🌔 用于初始显示或占比上升，🌘 🌗 🌖 对应上次下降。🌑 和 🌕 分别表示 0% 和 100%。已完成、挂起、已关闭和普通 pane 不参与统计 |
 | 左下角计数 | `script/print_ai_status.sh` | running / `~`background / `!`unread 的数量 |
 | `prefix + g` / `C-g` 选择器 | `ai/pane_list.awk`（`ai/lib.sh` 批量读取状态） | 符号、`[unread]` 这类标签、排序键；图例在 `ai/get_ai_pane.sh` 的 header；光标起点在 `_fzf_start_pos` 按标签找 |
-| `prefix + C-a` 序列编辑器 | `auto-switch/sequence_edit.py` 的 `state_label`（状态写成单词）、`auto-switch/sequence.sh` 的 vim 高亮（`AutoSwitchState*`）和 `format_sequence.py` 的 `state_symbol`（加载 / 显示序列时消息里的符号） | |
+| `prefix + C-a` 序列编辑器 | `auto-switch/sequence_edit.py` 的 `state_label`（状态写成单词）、`auto-switch/sequence_edit.vim` 的 vim 高亮（`AutoSwitchState*`）和 `format_sequence.py` 的 `state_symbol`（加载 / 显示序列时消息里的符号） | |
 | 终端标题 | `script/print_terminal_title.sh` | |
 | 下一个 auto-switch 目标提示 | `auto-switch/print-waiting-hint.sh` | 符号表示目标的 pane 状态。黄色表示目标正在猜测下一个问题，绿色表示有候选可以查看，其他情况为紫色 |
 | auto-switch 跳过谁 | `auto-switch/switch-next.sh`、`auto-switch/refresh-next-pane.sh` | 只看 running / background / pending / done |

@@ -148,8 +148,9 @@ class SequenceEditorTest(unittest.TestCase):
                     os.kill(paused_worker, signal.SIGCONT)
             self.wait_until(lambda: note in self.tmux("capture-pane", "-p", "-t", pane))
             self.assertEqual(
-                self.tmux("display-message", "-p", "-t", pane, "#{window_zoomed_flag} #{@jump-history-skip}"),
-                "0 1",
+                self.tmux("display-message", "-p", "-t", pane,
+                          "#{window_zoomed_flag} #{@jump-history-skip} #{@status_anchor_pane}"),
+                f"0 1 {self.first}",
             )
             self.tmux("send-keys", "-t", pane, "q")
             self.wait_until(lambda: not floating())
@@ -164,6 +165,40 @@ class SequenceEditorTest(unittest.TestCase):
         open_and_check("first live note", paused_worker=original_pid)
         open_and_check("second live note")
         self.assertEqual(worker_pid(), original_pid)
+
+        # Unchanged exit must skip overwriting concurrent live updates.
+        self.tmux("run-shell", "-t", self.first, "-C", "#{@tma-sequence-editor}")
+        pane = floating()
+        self.wait_until(lambda: "second live note" in self.tmux("capture-pane", "-p", "-t", pane))
+        self.tmux("set-option", "-g", "@auto_switch_ranked_panes", self.second + " " + self.first)
+        self.tmux("set-option", "-g", "@auto_switch_ranked_panes_note", "concurrent note")
+        self.tmux("send-keys", "-t", pane, "q")
+        self.wait_until(lambda: not floating())
+        self.assertEqual(self.tmux("show-option", "-gqv", "@auto_switch_ranked_panes"),
+                         self.second + " " + self.first)
+        self.assertEqual(self.tmux("show-option", "-gqv", "@auto_switch_ranked_panes_note"),
+                         "concurrent note")
+
+        # Edited exit applies through the warm worker and updates order + note.
+        self.tmux("run-shell", "-t", self.first, "-C", "#{@tma-sequence-editor}")
+        pane = floating()
+        self.wait_until(lambda: "concurrent note" in self.tmux("capture-pane", "-p", "-t", pane))
+        self.tmux("send-keys", "-t", pane, "gg", "dd", "p", "G", "cc", "edited via worker", "Escape", "q")
+        self.wait_until(lambda: not floating())
+        self.assertEqual(self.tmux("show-option", "-gqv", "@auto_switch_ranked_panes"),
+                         self.first + " " + self.second)
+        self.assertEqual(self.tmux("show-option", "-gqv", "@auto_switch_ranked_panes_note"),
+                         "edited via worker")
+        self.assertEqual(worker_pid(), original_pid)
+
+        # Pressing Enter jumps to the selected pane row without an edit.
+        self.tmux("run-shell", "-t", self.first, "-C", "#{@tma-sequence-editor}")
+        pane = floating()
+        self.wait_until(lambda: "edited via worker" in self.tmux("capture-pane", "-p", "-t", pane))
+        self.tmux("send-keys", "-t", pane, "j", "Enter")
+        self.wait_until(lambda: not floating())
+        self.assertEqual(self.tmux("display-message", "-p", "-t", "test:", "#{pane_id}"), self.second)
+        self.tmux("select-window", "-t", self.first)
 
         self.tmux("source-file", str(editor_conf))
         self.wait_until(lambda: worker_pid() not in (None, original_pid))

@@ -1,4 +1,4 @@
-"""Keep the sequence editor's prepare command warm for one tmux server."""
+"""Keep the sequence editor's prepare and apply commands warm for one tmux server."""
 
 import fcntl
 import os
@@ -8,7 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from sequence_edit import prepare_editor
+from sequence_edit import RANKED_OPTION, apply_edit_file, prepare_editor, tmux_run
 import session_names  # Preload the resolver before accepting requests.
 
 
@@ -43,6 +43,19 @@ def prepare(request) -> bytes:
     return f"ok\n{ranked}\n{line}\n{pane}\n".encode()
 
 
+def apply(request) -> bytes:
+    edited = os.fsdecode(request.readline(4096).rstrip(b"\n"))
+    base = os.fsdecode(request.readline(4096).rstrip(b"\n"))
+    if not edited:
+        return b"missing edited path\n"
+    try:
+        ranked = apply_edit_file(edited, base or None)
+        tmux_run("set-option", "-gq", RANKED_OPTION, ranked)
+    except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError, SystemExit) as error:
+        return (str(error).replace("\n", " ") + "\n").encode()
+    return f"ok\n{ranked}\n".encode()
+
+
 def serve(listener: socket.socket, path: Path) -> None:
     while True:
         connection, _ = listener.accept()
@@ -56,7 +69,12 @@ def serve(listener: socket.socket, path: Path) -> None:
                         path.unlink()
                         connection.sendall(b"ok\n")
                         return
-                    response = prepare(request) if command == b"prepare\n" else b"invalid request\n"
+                    if command == b"prepare\n":
+                        response = prepare(request)
+                    elif command == b"apply\n":
+                        response = apply(request)
+                    else:
+                        response = b"invalid request\n"
                     connection.sendall(response)
             except (BrokenPipeError, ConnectionResetError, socket.timeout):
                 if listener.fileno() == -1:

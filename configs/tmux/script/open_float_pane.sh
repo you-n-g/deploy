@@ -17,11 +17,12 @@
 set -euo pipefail
 
 usage="usage: open_float_pane.sh [--skip-jump-history] [--size WxH] TARGET_PANE COMMAND [ARG...]"
+skip_jump_history=0
 mark=()
 size=""
 while [[ "${1:-}" == --* ]]; do
   case "$1" in
-    --skip-jump-history) mark=(';' set-option -p @jump-history-skip 1); shift ;;
+    --skip-jump-history) skip_jump_history=1; shift ;;
     --size) size="${2:?$usage}"; shift 2 ;;
     *) echo "$usage" >&2; exit 2 ;;
   esac
@@ -30,7 +31,10 @@ target="${1:?$usage}"
 shift
 (( $# > 0 )) || { echo "$usage" >&2; exit 2; }
 
-read -r win_w win_h < <(tmux display-message -p -t "$target" '#{window_width} #{window_height}')
+read -r win_w win_h anchor_pane < <(tmux display-message -p -t "$target" '#{window_width} #{window_height} #{?@status_anchor_pane,#{@status_anchor_pane},#{pane_id}}')
+if (( skip_jump_history )); then
+  mark=(';' set-option -p @jump-history-skip 1 ';' set-option -p @status_anchor_pane "$anchor_pane")
+fi
 printf -v cmd '%q ' "$@"
 cmd="$cmd; rc=\$?; if [ \$rc -ne 0 ]; then printf '\\nexited with %s, press Enter to close' \$rc; read -r _; fi"
 # One column/row of border on each side.

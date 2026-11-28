@@ -20,7 +20,7 @@ FAMILIES = {
 # The sequence editor shows states as words, not symbols.
 WORD_FILES = {
     "auto-switch/sequence_edit.py": ['"unread"', '"woke"', '"background+unread"'],
-    "auto-switch/sequence.sh": ["AutoSwitchStateUnread", "AutoSwitchStateWoke"],
+    "auto-switch/sequence_edit.vim": ["AutoSwitchStateUnread", "AutoSwitchStateWoke"],
 }
 
 
