@@ -220,6 +220,7 @@ class FloatPositionTest(unittest.TestCase):
 
     def test_next_question_preview_waits_for_input_in_its_window(self):
         self.tmux("respawn-pane", "-k", "-t", self.base, "/bin/sh")
+        self.tmux("select-pane", "-t", self.base)
         self.tmux("set-option", "-g", "@tma_next_question_enabled", "on")
         self.tmux("set-option", "-g", "@tma_bottom_float_left_percent", "55")
         for option, value in {
@@ -284,6 +285,89 @@ class FloatPositionTest(unittest.TestCase):
         self.wait_for(lambda: preview() == "")
         self.assertTrue(self.tmux("capture-pane", "-p", "-t", self.base).endswith("y"))
         self.assertEqual(self.tmux("show-option", "-pqv", "-t", self.base, "@tma_next_question_status"), "ready")
+
+    def test_bottom_previews_resize_and_restack_together(self):
+        show_correction = TMUX_DIR.parent / "llm/merged-skills/english-correction/scripts/show_correction.sh"
+        if not show_correction.is_file():
+            self.skipTest("english-correction skill is not installed")
+        self.tmux("respawn-pane", "-k", "-t", self.base, "/bin/sh")
+        self.tmux("select-pane", "-t", self.base)
+        self.tmux("set-option", "-g", "@tma_next_question_enabled", "on")
+        self.tmux("set-option", "-g", "@tma_bottom_float_left_percent", "55")
+        for option, value in {
+            "@ai_agent_running": "0",
+            "@tma_next_question_turn": "56-78",
+            "@tma_next_question_status": "ready",
+            "@tma_next_question": json.dumps({"questions": ["下一步怎么测？", "要不要同时测窄屏叠放？"]}),
+        }.items():
+            self.tmux("set-option", "-p", "-t", self.base, option, value)
+
+        correction_json = self.root / "correction.json"
+        correction_json.write_text(json.dumps({
+            "original": "the window size resize make it leave a gap",
+            "corrected": "Resizing the window leaves a gap underneath the box.",
+            "notes": [
+                {"text": "用动名词短语 Resizing the window 作主语更自然。", "fix": ["Resizing the window"]},
+                {"text": "单数主语搭配第三人称单数 leaves。", "fix": ["leaves"]},
+            ],
+        }), encoding="utf-8")
+
+        terminal = self.attach()
+        env = dict(self.env, TMUX_PANE=self.base, HOME=str(self.root))
+        subprocess.run(["bash", str(show_correction), str(correction_json)], check=True, env=env)
+        subprocess.run(
+            [sys.executable, TMUX_DIR / "script/show_tma_next_question.py", self.base, "56-78"],
+            check=True, env=self.env,
+        )
+
+        def find_float(flag):
+            return self.tmux("list-panes", "-t", self.base, "-f", f"#{{{flag}}}", "-F", "#{pane_id}")
+
+        def geometry(pane):
+            return tuple(map(int, self.tmux("display-message", "-p", "-t", pane,
+                                           "#{pane_left} #{pane_top} #{pane_width} #{pane_height}").split()))
+
+        left_pane = find_float("@tma_next_question_preview")
+        right_pane = find_float("@english_correction")
+        self.assertTrue(left_pane)
+        self.assertTrue(right_pane)
+        self.wait_for(lambda: "English correction" in self.tmux("capture-pane", "-p", "-t", right_pane))
+        self.wait_for(lambda: "下一步怎么测？" in self.tmux("capture-pane", "-p", "-t", left_pane))
+
+        # Initial 120x40: both side-by-side, flush with bottom row (content bottom == 39).
+        self.wait_for(lambda: geometry(left_pane)[1] + geometry(left_pane)[3] == 39
+                      and geometry(right_pane)[1] + geometry(right_pane)[3] == 39)
+        l_left, _, l_width, _ = geometry(left_pane)
+        r_left, _, r_width, _ = geometry(right_pane)
+        self.assertEqual((l_left, l_width), (2, 62))
+        self.assertEqual((r_left, r_width), (67, 51))
+
+        # Grow taller + wider to 150x48 and change split to 50/50: BOTH move down to 47 and widen.
+        self.tmux("set-option", "-g", "@tma_bottom_float_left_percent", "50")
+        self.tmux("resize-window", "-t", "test:", "-x", "150", "-y", "48")
+        self.wait_for(lambda: geometry(left_pane)[1] + geometry(left_pane)[3] == 47
+                      and geometry(right_pane)[1] + geometry(right_pane)[3] == 47
+                      and geometry(left_pane)[2] == 71
+                      and geometry(right_pane)[0] == 76
+                      and geometry(right_pane)[2] == 72)
+        self.assertTrue(self.tmux("capture-pane", "-p", "-t", right_pane).startswith("English correction"))
+
+        # Shrink to a narrow 52x34 terminal: right float stays flush with bottom, left stacks above it.
+        self.tmux("resize-window", "-t", "test:", "-x", "52", "-y", "34")
+        self.wait_for(lambda: geometry(right_pane)[1] + geometry(right_pane)[3] == 33
+                      and geometry(left_pane)[1] + geometry(left_pane)[3] < geometry(right_pane)[1] - 1)
+
+        # Restore 120x40: both return side-by-side at the bottom.
+        self.tmux("resize-window", "-t", "test:", "-x", "120", "-y", "40")
+        self.wait_for(lambda: geometry(left_pane)[1] + geometry(left_pane)[3] == 39
+                      and geometry(right_pane)[1] + geometry(right_pane)[3] == 39
+                      and geometry(right_pane)[0] - (geometry(left_pane)[0] + geometry(left_pane)[2]) == 3)
+
+        time.sleep(1.1)
+        os.write(terminal, b"z")
+        self.wait_for(lambda: find_float("@tma_next_question_preview") == ""
+                      and find_float("@english_correction") == "")
+        self.assertTrue(self.tmux("capture-pane", "-p", "-t", self.base).endswith("z"))
 
     def test_scrollbar_space_is_preserved_across_repeated_center_and_clip(self):
         self.tmux("set-option", "-w", "-t", self.pane, "pane-scrollbars", "on")

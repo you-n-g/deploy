@@ -1,4 +1,16 @@
-"""Show the current turn's candidate questions in a passive tmux float."""
+"""Show the current turn's candidate questions in a passive bottom-left tmux float.
+
+Inputs
+- CLI PANE TURN — Target AI pane ID and its `@tma_next_question_turn` token.
+- tmux pane/global options — `@tma_next_question`, `@tma_next_question_enabled`,
+  `@tma_next_question_status`, `@ai_agent_running`, `@tma_bottom_float_left_percent`,
+  window dimensions, and any `@english_correction` float position in the window.
+
+Outputs
+- tmux floating pane — Detached float tagged `@tma_next_question_preview=PANE`
+  at the bottom left (or stacked above `@english_correction` on narrow windows),
+  resized and repositioned with the window until dismissed by the next input.
+"""
 
 import json
 import os
@@ -13,6 +25,7 @@ import unicodedata
 
 HERE = Path(__file__).resolve()
 STATE = "#{@tma_next_question_turn} #{@tma_next_question_enabled} #{@tma_next_question_status} #{@ai_agent_running} #{window_zoomed_flag}"
+BOUNDS = "#{pane_left} #{pane_top} #{pane_width} #{pane_height}"
 LAYOUT = ("#{window_width} #{window_height}\t#{@tma_bottom_float_left_percent}\t"
           "#{P:#{?@english_correction,#{pane_left} #{pane_top}|,}}")
 VIEWERS = "#{client_name}\t#{window_id}\t#{client_activity}\t#{client_readonly}\t#{client_control_mode}"
@@ -89,8 +102,9 @@ def show(pane, turn):
 
 def move_preview(pane, rect):
     width, height, x, y = map(str, rect)
-    tmux("resize-pane", "-t", pane, "-x", width, "-y", height, ";",
-         "move-pane", "-t", pane, "-X", x, "-Y", y)
+    return tmux("resize-pane", "-t", pane, "-x", width, "-y", height, ";",
+                "move-pane", "-t", pane, "-X", x, "-Y", y, ";",
+                "display-message", "-p", "-t", pane, BOUNDS)
 
 
 def hold(pane, turn, *initial_rect):
@@ -103,15 +117,19 @@ def hold(pane, turn, *initial_rect):
         return
     floating = os.environ["TMUX_PANE"]
     if rect != tuple(map(int, initial_rect)):
-        move_preview(floating, rect)
+        settled = move_preview(floating, rect)
+    else:
+        settled = tmux("display-message", "-p", "-t", floating, BOUNDS)
     tty.setcbreak(sys.stdin.fileno())
     text = "\033[H\033[J\033[?25l\033[1m" + lines[0] + "\033[0m\n" + "\n".join(lines[1:])
     print(text, end="", flush=True)
     seen = {}
     while True:
-        context, _, clients = tmux("display-message", "-p", "-t", pane,
-                                  STATE + " #{window_id}\t" + LAYOUT, ";",
-                                  "list-clients", "-F", VIEWERS).partition("\n")
+        context, _, rest = tmux("display-message", "-p", "-t", pane,
+                                STATE + " #{window_id}\t" + LAYOUT, ";",
+                                "display-message", "-p", "-t", floating, BOUNDS, ";",
+                                "list-clients", "-F", VIEWERS).partition("\n")
+        bounds, _, clients = rest.partition("\n")
         state, *current_layout = context.split("\t")
         if state != f"{turn} on ready 0 0 {window}":
             return
@@ -123,13 +141,11 @@ def hold(pane, turn, *initial_rect):
                     return
                 viewing[client] = activity
         seen = viewing
-        if tuple(current_layout) != layout:
+        if tuple(current_layout) != layout or bounds != settled:
             layout = tuple(current_layout)
             updated = preview_rect(layout, lines)
-            if updated is None:
-                return
-            if updated != rect:
-                move_preview(floating, updated)
+            if updated is not None and (updated != rect or bounds != settled):
+                settled = move_preview(floating, updated)
                 rect = updated
                 print(text, end="", flush=True)
         # Input still goes directly to the focused pane. Treat the first
