@@ -453,9 +453,76 @@ class FloatPositionTest(unittest.TestCase):
 
     def test_switching_window_closes_menu_automatically(self):
         terminal = self.attach()
+        win_id = self.tmux("display-message", "-p", "-t", self.pane, "#{window_id}")
+        window_log = self.root / "swc.log"
+        pane_log = self.root / "wpc.log"
+        self.tmux("set-hook", "-g", "session-window-changed[0]",
+                  f'run-shell "echo fired >> {shlex.quote(str(window_log))}"')
+        self.tmux("set-hook", "-gw", "window-pane-changed[20]",
+                  f'run-shell "echo fired >> {shlex.quote(str(pane_log))}"')
+
         self.open_menu(terminal)
         self.tmux("new-window", "-t", "test", "sleep 600")
         self.wait_for(lambda: not self.menu_running())
+        self.wait_for(lambda: window_log.exists() and len(window_log.read_text().splitlines()) >= 1)
+
+        # Must never leave session- or window-scoped hooks that shadow global hooks.
+        self.assertEqual(self.tmux("show-hooks", "-t", "test"), "")
+        self.assertEqual(self.tmux("show-hooks", "-w", "-t", win_id), "")
+
+        # Switching back must still fire global session-window-changed[0] and window-pane-changed[20].
+        before_swc = len(window_log.read_text().splitlines())
+        self.tmux("select-window", "-t", win_id)
+        self.wait_for(lambda: len(window_log.read_text().splitlines()) > before_swc)
+        before_wpc = len(pane_log.read_text().splitlines()) if pane_log.exists() else 0
+        self.tmux("select-pane", "-t", self.base)
+        self.wait_for(lambda: pane_log.exists() and len(pane_log.read_text().splitlines()) > before_wpc)
+
+    def test_next_question_panel_hooks_preserve_global_hooks_and_slot_96(self):
+        terminal = self.attach()
+        client = self.tmux("list-clients", "-F", "#{client_name}")
+        win_id = self.tmux("display-message", "-p", "-t", self.base, "#{window_id}")
+        window_log = self.root / "nq_swc.log"
+        pane_log = self.root / "nq_wpc.log"
+        self.tmux("set-hook", "-g", "session-window-changed[0]",
+                  f'run-shell "echo fired >> {shlex.quote(str(window_log))}"')
+        self.tmux("set-hook", "-gw", "window-pane-changed[20]",
+                  f'run-shell "echo fired >> {shlex.quote(str(pane_log))}"')
+        self.tmux("set-hook", "-g", "client-session-changed[96]", "display-message keep96")
+
+        panel_script = TMUX_DIR / "next-question/panel.py"
+        cmd = " ".join([
+            shlex.quote(sys.executable), shlex.quote(str(panel_script)),
+            "--socket", shlex.quote(self.socket),
+            "--client", shlex.quote(client),
+            shlex.quote(self.base),
+        ])
+        panel_pane = subprocess.check_output(
+            [str(TMUX_DIR / "script/new_float_pane.sh"), self.base,
+             "-x", "50", "-y", "12", "-X", "10", "-Y", "10", cmd],
+            env=self.env, universal_newlines=True,
+        ).strip()
+        self.wait_for(lambda: self.tmux(
+            "show-option", "-pqv", "-t", panel_pane, "@tma_next_question_picker") == self.base)
+
+        # Switching window closes the panel while still running global session-window-changed[0].
+        self.tmux("new-window", "-t", "test", "sleep 600")
+        self.wait_for(lambda: panel_pane not in self.tmux("list-panes", "-a", "-F", "#{pane_id}").splitlines())
+        self.wait_for(lambda: window_log.exists() and len(window_log.read_text().splitlines()) >= 1)
+
+        # No scoped session/window hooks left behind, and global [96] is untouched.
+        self.assertEqual(self.tmux("show-hooks", "-t", "test"), "")
+        self.assertEqual(self.tmux("show-hooks", "-w", "-t", win_id), "")
+        self.assertIn("client-session-changed[96] display-message keep96", self.tmux("show-hooks", "-g"))
+
+        before_swc = len(window_log.read_text().splitlines())
+        self.tmux("select-window", "-t", win_id)
+        self.wait_for(lambda: len(window_log.read_text().splitlines()) > before_swc)
+        before_wpc = len(pane_log.read_text().splitlines()) if pane_log.exists() else 0
+        active_pane = self.tmux("display-message", "-p", "-t", win_id, "#{pane_id}")
+        other_pane = self.base if active_pane != self.base else self.pane
+        self.tmux("select-pane", "-t", other_pane)
+        self.wait_for(lambda: pane_log.exists() and len(pane_log.read_text().splitlines()) > before_wpc)
 
 
 if __name__ == "__main__":
