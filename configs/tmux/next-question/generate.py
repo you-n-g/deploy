@@ -130,7 +130,7 @@ def generate(pane, turn):
         publish(pane, turn, result)
         if result.get("questions"):
             subprocess.run(
-                [sys.executable, Path(__file__).with_name("show_tma_next_question.py"), pane, turn],
+                [sys.executable, Path(__file__).with_name("preview.py"), pane, turn],
                 check=True,
             )
 

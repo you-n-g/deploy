@@ -89,7 +89,7 @@ def show(pane, turn):
     width, height, x, y = map(str, rect)
     command = shlex.join([sys.executable, str(HERE), "--hold", pane, turn, width, height, x, y])
     result = subprocess.run([
-        HERE.with_name("new_float_pane.sh"), "--skip-if-zoomed", pane, "-d",
+        HERE.parents[1] / "script/new_float_pane.sh", "--skip-if-zoomed", pane, "-d",
         "-x", width, "-y", height, "-X", x, "-Y", y, command,
     ], stdout=subprocess.PIPE, text=True)
     if result.returncode == 3:

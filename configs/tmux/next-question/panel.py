@@ -20,7 +20,7 @@ import unicodedata
 
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-GENERATE_SCRIPT = SCRIPT_DIR / "generate_tma_next_question.py"
+GENERATE_SCRIPT = SCRIPT_DIR / "generate.py"
 
 SNAPSHOT_FMT = (
     "#{window_id}\t"
@@ -532,7 +532,7 @@ def main() -> int:
             client = args[1]
         args = args[2:]
     if len(args) != 1:
-        print("usage: next_question_panel.py [--socket SOCKET] [--client CLIENT] TARGET_PANE", file=sys.stderr)
+        print("usage: panel.py [--socket SOCKET] [--client CLIENT] TARGET_PANE", file=sys.stderr)
         return 2
     target_pane = tmux("display-message", "-p", "-t", args[0], "#{pane_id}", socket=socket)
     FastPanel(target_pane, socket=socket, client=client).run()
@@ -543,5 +543,5 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main())
     except PanelError as err:
-        print(f"next_question_panel: {err}", file=sys.stderr)
+        print(f"next-question/panel.py: {err}", file=sys.stderr)
         raise SystemExit(1) from err

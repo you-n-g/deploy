@@ -152,7 +152,7 @@ esac
         self.option("@ai_agent_running", "0")
         self.option("@tma_next_question_turn", turn)
         self.option("@tma_next_question_status", "working")
-        generate = runpy.run_path(str(TMUX_DIR / "script/generate_tma_next_question.py"))["generate"]
+        generate = runpy.run_path(str(TMUX_DIR / "next-question/generate.py"))["generate"]
         timeout = subprocess.TimeoutExpired("codex exec fork", 120, stderr=b"Loading native session\n")
         with patch.dict(os.environ, {"TMUX": self.env["TMUX"]}), patch.dict(generate.__globals__, {
             "DISPATCH": [sys.executable, "-c", "print('fork')"],

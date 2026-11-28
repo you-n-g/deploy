@@ -85,13 +85,7 @@ python3 -m unittest discover -s configs/tmux/tests -v
 
 普通模式按 `gs` 把整条草稿移到本机的**暂存消息**，然后清空草稿区。有暂存内容时，列表显示在右侧。按 `gS` 进入列表，`Enter` 把选中的消息复制回草稿，`dd` 删除暂存条目，`q` 关闭列表并将光标移回草稿。队列存于 `~/.local/state/tma/vim-fast-queue/`，也可由 `XDG_STATE_HOME` 指定状态目录。
 
-**下一个问题（Next question）** 根据你已经问过的问题和 TMA 的最新回答，猜测你下一句会问什么。TMA 空闲后由当前后端按可能性生成最多三条候选问题，Codex 和 Pi 已接入。按 `Ctrl+G` 查看候选，生成中打开也会自动更新。在草稿区或候选区的普通模式下，按 `g1`、`g2` 或 `g3` 将对应问题逐行追加到草稿末尾。比如先按 `g2`，再按 `g1`，草稿会按这个顺序保留两条问题。用 `q` 返回输入框后再发送。新回合开始时清除上一轮候选。
-
-`prefix + Ctrl+S` 后按 `t` 打开 TMA 设置。按 `6` 进入 **Next question** 页，再按空格切换。命令行对应 `conf-tma --set next-question on` 或 `conf-tma --set next-question off`。`prefix + Alt+S` 保存 tmux 会话。
-
-**Prefer native fork when supported** 默认开启。支持原生 fork 的后端用临时 fork 生成候选，其余用近期对话摘录。用空格关闭此项，或运行 `conf-tma --set next-question-fork off`，可统一使用对话摘录。用 `conf-tma --set next-question-fork on` 恢复默认。
-
-左下角当前 TMA 旁的灰蓝 `?` 表示「下一个问题」已启用，黄色 `…` 表示正在猜测，绿色 `?` 表示可以打开 `Ctrl+G` 查看，红色 `!` 表示生成失败。关闭功能时隐藏标记。
+**下一个问题（Next question）** 根据历史提问和 TMA 的最新回答猜测最多三条下一问候选。TMA 空闲后在左下角弹出候选预览，点击状态栏 ` ? ` 或点击预览浮窗打开触屏友好的选择面板（点击即填入输入框、不自动提交），也可在 `Ctrl+G` 中按 `g1`–`g3` 追加到草稿；`prefix + Ctrl+S` → `t`（`conf-tma`）可开关该功能或配置原生 fork。[Next question 用法](next-question/README.md)
 
 候选预览在左下角，英文纠错在右下角。并排显示时两边贴齐可用区域底边，默认平分宽度，中间留一列。进入 `conf-tma` 的 **Bottom previews** 页（`7`）可调整比例。`conf-tma --set bottom-float-split 55` 把左侧调到 55%，右侧使用其余宽度。英文纠错按内容增加高度。两边并排放不下时，候选预览移到纠错上方。回到该窗口后，下一次输入会关闭预览，候选仍可在 `Ctrl+G` 中选用。
 

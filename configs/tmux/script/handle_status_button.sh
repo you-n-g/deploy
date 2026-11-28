@@ -146,7 +146,7 @@ case "$button" in
         [ -n "$socket_path" ] && nq_args+=(--socket "$socket_path")
         [ -n "$client_name" ] && nq_args+=(--client "$client_name")
         "$HOME/deploy/configs/tmux/script/open_float_pane.sh" --skip-jump-history --size 96x26 \
-          "$anchor_pane" python3 -S "$HOME/deploy/configs/tmux/script/next_question_panel.py" "${nq_args[@]}" "$anchor_pane"
+          "$anchor_pane" python3 -S "$HOME/deploy/configs/tmux/next-question/panel.py" "${nq_args[@]}" "$anchor_pane"
       fi
     fi
     skip_status_refresh=1

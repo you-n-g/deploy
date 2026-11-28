@@ -241,7 +241,7 @@ class FloatPositionTest(unittest.TestCase):
         away = self.tmux("new-window", "-dP", "-F", "#{pane_id}", "/bin/sh")
         self.tmux("switch-client", "-c", client, "-t", away)
         subprocess.run(
-            [sys.executable, TMUX_DIR / "script/show_tma_next_question.py", self.base, "12-34"],
+            [sys.executable, TMUX_DIR / "next-question/preview.py", self.base, "12-34"],
             check=True, env=self.env,
         )
 
@@ -316,7 +316,7 @@ class FloatPositionTest(unittest.TestCase):
         env = dict(self.env, TMUX_PANE=self.base, HOME=str(self.root))
         subprocess.run(["bash", str(show_correction), str(correction_json)], check=True, env=env)
         subprocess.run(
-            [sys.executable, TMUX_DIR / "script/show_tma_next_question.py", self.base, "56-78"],
+            [sys.executable, TMUX_DIR / "next-question/preview.py", self.base, "56-78"],
             check=True, env=self.env,
         )
 

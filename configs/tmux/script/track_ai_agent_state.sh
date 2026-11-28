@@ -574,7 +574,7 @@ case "$state" in
         # Native hooks and TUI repair can both report idle. Only the first
         # report for this turn sets the working marker and launches a job.
         next_question_turn="$$-$RANDOM"
-        printf -v next_question_worker '%q ' python3 "$SCRIPT_DIR/generate_tma_next_question.py" "$pane_id" "$next_question_turn"
+        printf -v next_question_worker '%q ' python3 "$SCRIPT_DIR/../next-question/generate.py" "$pane_id" "$next_question_turn"
         printf -v next_question_action '%s ; %s ; %s ; run-shell -b %q' \
           "set-option -pq -t $pane_id @tma_next_question_turn $next_question_turn" \
           "set-option -pq -t $pane_id @tma_next_question_status working" \
