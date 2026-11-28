@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 
 set -eu
-source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/../wrapper/dispatch.sh"
 
 button="${1:-}"
 session="${2:-}"
@@ -10,6 +9,7 @@ current_pane="${4:-}"
 socket_path="${5:-}"
 client_name="${6:-}"
 refresh_all_sessions=0
+skip_status_refresh=0
 
 clear_buttons_expanded_overrides() {
   tmux list-sessions -F '#S' 2>/dev/null | while IFS= read -r session_name; do
@@ -32,6 +32,7 @@ new_livesync_remote_window() {
     exit 1
   fi
 
+  source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/../wrapper/dispatch.sh"
   livesync_command="$(tma_call default livesync_command)"
   printf -v shell_command 'TMUX_AI_WINDOW_NAME=livesync-headless zsh -ic %q' "$livesync_command"
   tmux new-window -t "${session}:" -n livesync-headless -c "$path" "$shell_command"
@@ -145,14 +146,19 @@ case "$button" in
         [ -n "$socket_path" ] && nq_args+=(--socket "$socket_path")
         [ -n "$client_name" ] && nq_args+=(--client "$client_name")
         "$HOME/deploy/configs/tmux/script/open_float_pane.sh" --skip-jump-history --size 96x26 \
-          "$anchor_pane" "$HOME/deploy/configs/tmux/script/next_question_panel.py" "${nq_args[@]}" "$anchor_pane"
+          "$anchor_pane" python3 -S "$HOME/deploy/configs/tmux/script/next_question_panel.py" "${nq_args[@]}" "$anchor_pane"
       fi
     fi
+    skip_status_refresh=1
     ;;
   *)
     tmux display-message "Unknown status button: ${button}"
     ;;
 esac
+
+if [ "$skip_status_refresh" -eq 1 ]; then
+  exit 0
+fi
 
 if [ "$refresh_all_sessions" -eq 1 ]; then
   tmux list-sessions -F '#S' 2>/dev/null | while IFS= read -r session_name; do
